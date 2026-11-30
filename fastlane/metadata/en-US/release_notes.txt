@@ -5,5 +5,6 @@ Better
 • Trees no longer reach over roads. Street trees are trimmed to fit or stand a little further back from the kerb.
 
 Fixed
+• The horn, bark and air horns always play their real recordings again, including straight after a call, Siri or locking the phone.
 • Strips of phantom road and railway could appear along the edges of map areas, sometimes under trees and buildings.
 • On sloping streets, the flat ends of sky tracks now sit on the road.
