@@ -44,24 +44,25 @@ export function planSkyTrack(chunk) {
     const chord = Math.hypot(B1.x - A1.x, B1.z - A1.z);
     if (chord < 260) continue; // the road winds back on itself
     if ([A, B].some((q) => Math.abs(q.x) > half || Math.abs(q.z) > half || chunk.isWater(q.x, q.z))) continue;
-    const frames = build(chunk, r, A, A1, B1, B);
+    const frames = build(chunk, r, A, A1, B1, B, (d) => along(p, cum, s0 + d).y, SPAN);
     if (frames) return frames;
   }
   return null;
 }
 
-function build(chunk, r, A, A1, B1, B) {
+function build(chunk, r, A, A1, B1, B, roadY, SPAN) {
   const half = chunk.half - 15;
   const dA = norm2(A1.x - A.x, A1.z - A.z), dB = norm2(B.x - B1.x, B.z - B1.z);
   const L = Math.hypot(B1.x - A1.x, B1.z - A1.z);
   // the ground plan: run-in, a smooth curve (Hermite) between the two straights, run-out
   const plan = [];
-  for (let d = 0; d < 40; d += 2) plan.push({ x: A.x + dA[0] * d, z: A.z + dA[1] * d });
+  // (the flat ends sit on the road's own height, so they meet a sloping street exactly)
+  for (let d = 0; d < 40; d += 2) plan.push({ x: A.x + dA[0] * d, z: A.z + dA[1] * d, y: roadY(d) });
   for (let k = 0; k <= 160; k++) {
     const t = k / 160, h00 = 2 * t ** 3 - 3 * t ** 2 + 1, h10 = t ** 3 - 2 * t ** 2 + t, h01 = -2 * t ** 3 + 3 * t ** 2, h11 = t ** 3 - t ** 2;
-    plan.push({ x: h00 * A1.x + h10 * dA[0] * L + h01 * B1.x + h11 * dB[0] * L, z: h00 * A1.z + h10 * dA[1] * L + h01 * B1.z + h11 * dB[1] * L });
+    plan.push({ x: h00 * A1.x + h10 * dA[0] * L + h01 * B1.x + h11 * dB[0] * L, z: h00 * A1.z + h10 * dA[1] * L + h01 * B1.z + h11 * dB[1] * L, y: A1.y + (B1.y - A1.y) * sm(0, 1, t) });
   }
-  for (let d = 2; d <= 40; d += 2) plan.push({ x: B1.x + dB[0] * d, z: B1.z + dB[1] * d });
+  for (let d = 2; d <= 40; d += 2) plan.push({ x: B1.x + dB[0] * d, z: B1.z + dB[1] * d, y: roadY(SPAN - 40 + d) });
   let D = 0; plan[0].d = 0;
   for (let i = 1; i < plan.length; i++) { D += Math.hypot(plan[i].x - plan[i - 1].x, plan[i].z - plan[i - 1].z); plan[i].d = D; }
   // resample every 2 m, with the bends and the height profile
@@ -76,7 +77,7 @@ function build(chunk, r, A, A1, B1, B) {
       const x = a.x + (b.x - a.x) * f, z = a.z + (b.z - a.z) * f, [tx, tz] = norm2(b.x - a.x, b.z - a.z);
       const q = d / D, u = Math.min(1, Math.max(0, (q - 0.12) / 0.76));
       const w = Aw * Math.sin(2 * Math.PI * u) * Math.sin(Math.PI * u) ** 2; // left then right (or the other way)
-      const base = A.y + (B.y - A.y) * sm(0.1, 0.9, q);
+      const base = a.y + (b.y - a.y) * f;
       const h = Hmax * sm(0.035, 0.22, q) * (1 - sm(0.8, 0.965, q)) - 14 * Math.exp(-(((q - 0.455) / 0.04) ** 2));
       pts.push({ x: x - tz * w, y: base + h + 0.05, z: z + tx * w, q });
     }

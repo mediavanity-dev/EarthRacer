@@ -2440,60 +2440,79 @@ function renderSplit() {
 }
 
 // ---------- sky tracks (Gamer): ride a giant toy track through the sky ----------
-// Drive onto the orange ramp at the roadside and the track has the wheel: throttle and brake set
+// Drive onto the orange ramp on the street, from either end, and the track has the wheel: throttle and brake set
 // your speed (gravity slows the climbs and speeds the drops), steering keeps you on the deck. The
 // banked bends lean the right way for about 65 km/h; faster or slower and you drift to one
 // side. Off an edge, or too slow at the top of the loop, and you fall. Finish for coins.
 const skyM4 = new THREE.Matrix4(), skyA = new THREE.Vector3(), skyB = new THREE.Vector3(), skyC = new THREE.Vector3();
 const skyHinted = new Set();
-function checkSkyEntry(v) {
-  if ((profile.settings.mode || 'explorer') !== 'gamer' || split || game.turn || v.spec.terrain !== 'land' || v.spec.flaps || v.wet || !v.grounded || performance.now() < (game.skyCool || 0)) return;
+const SKY_TALL = { truck: 3.6, pickup: 2, cart: 1.4, bike: 1.8, moto: 1.5, dog: 1.0, duck: 1.6, solar: 1.4 }; // roughly how tall each vehicle is (m)
+function checkSkyEntry(v, px = v.x, pz = v.z) {
+  if ((profile.settings.mode || 'explorer') !== 'gamer' || split || game.turn || v.spec.terrain !== 'land' || v.spec.flaps || v.wet || performance.now() < (game.skyCool || 0)) return;
   const sp = Math.hypot(v.vx, v.vz);
   for (const ch of world.readyChunks()) {
     const tr = ch.stunts?.sky;
     if (!tr) continue;
-    const F = tr.frames, p0 = F[0].p, x0 = ch.ox + p0[0] * ch.sx, z0 = ch.oz + p0[2], d0 = Math.hypot(v.x - x0, v.z - z0);
-    if (d0 < 260 && sp > 3 && !skyHinted.has(ch.key)) { skyHinted.add(ch.key); toast('🎢 A sky track starts on this street. Drive onto the orange ramp.', { ms: 5000 }); }
-    const pe = F[F.length - 1].p, de = Math.hypot(v.x - (ch.ox + pe[0] * ch.sx), v.z - (ch.oz + pe[2]));
-    if (de < 30 && sp > 2 && !skyHinted.has(ch.key + ':end')) { // met from its far end: it only runs one way
-      const te = F[F.length - 1].t;
-      if ((v.vx * te[0] + v.vz * te[2]) / sp < -0.5) { skyHinted.add(ch.key + ':end'); toast('🎢 This is where a sky track lands. Its start is about half a kilometre back the way you came, so turn round to ride it.', { ms: 6000 }); }
-    }
-    if (d0 > 40 || sp < 2) continue;
+    const F = tr.frames, p0 = F[0].p, pe = F[F.length - 1].p;
+    const d0 = Math.hypot(v.x - (ch.ox + p0[0] * ch.sx), v.z - (ch.oz + p0[2])), de = Math.hypot(v.x - (ch.ox + pe[0] * ch.sx), v.z - (ch.oz + pe[2]));
+    if (Math.min(d0, de) < 260 && sp > 3 && !skyHinted.has(ch.key)) { skyHinted.add(ch.key); toast('🎢 A sky track meets this street. Drive onto the orange ramp, from either end.', { ms: 5000 }); }
+    if (Math.min(d0, de) > 90) continue;
+    // Each end is ridden either way along the street. Wherever the deck is at wheel height (the flat
+    // end on the road, or the low part of the ramp), driving along it puts you on it; driving into the
+    // raised part from the side is a wall.
     const lx = (v.x - ch.ox) / ch.sx, lz = v.z - ch.oz;
-    for (let i = 0; i < F.length && F[i].s < 22; i++) {
-      const f = F[i], th = v3n(f.t[0], 0, f.t[2]), dx = lx - f.p[0], dz = lz - f.p[2];
+    if (tr.zoneA == null) { tr.zoneA = Math.max(0, F.findIndex((g) => g.s > 70)); tr.zoneB = Math.max(tr.zoneA + 1, F.findIndex((g) => g.s >= tr.len - 70)); }
+    for (let i = 0; i < F.length; i = i === tr.zoneA ? tr.zoneB : i + 1) {
+      const f = F[i];
+      if (f.loop) continue;
+      const th = v3n(f.t[0], 0, f.t[2]), dx = lx - f.p[0], dz = lz - f.p[2];
       const al = dx * th[0] + dz * th[2], w = dx * -th[2] + dz * th[0];
-      if (Math.abs(al) > 1.2 || Math.abs(w) > SKY_W / 2 - 0.3) continue;
-      if ((v.vx * th[0] + v.vz * th[2]) / sp < 0.6) return; // across it or the wrong way
-      game.sky = { ch, tr, s: Math.max(0.5, f.s + al), v: sp, w, wv: 0, i, t0: performance.now(), top: sp, q: new THREE.Quaternion(), f: null };
-      sound.whoosh();
-      if (!profile.skySeen) { profile.skySeen = true; save(); toast('🎢 On the sky track. Hold the throttle, keep to the middle, and carry speed into the loop.', { ms: 6000 }); }
-      return;
+      if (Math.abs(al) > 1.3 || Math.abs(w) > SKY_W / 2 + 1.2) continue;
+      const dy = f.p[1] - v.y; // the deck's height above your wheels
+      const clear = (SKY_TALL[v.kind] ?? 1.7) + 0.7; // the deck's underside hangs 0.6 m below its surface
+      if (dy < -1.5 || dy > clear) continue; // well under you, or high enough to pass beneath
+      const fwd = sp > 0.5 ? (v.vx * th[0] + v.vz * th[2]) / sp : 0;
+      if (sp >= 1.5 && Math.abs(fwd) > 0.35 && dy <= Math.min(clear, 2.6)) {
+        const dir = fwd > 0 ? 1 : -1, s = Math.max(0.5, Math.min(tr.len - 0.5, f.s + al));
+        if ((dir > 0 ? tr.len - s : s) < (dy > 0.3 ? 3 : 25)) return; // driving away off a flat end: just the road
+        game.sky = { ch, tr, dir, s, v: sp * Math.abs(fwd), w: Math.max(-SKY_W / 2 + 0.8, Math.min(SKY_W / 2 - 0.8, w * dir)), wv: 0, i, t0: performance.now(), top: sp, q: new THREE.Quaternion(), f: null, from: dir > 0 ? 'start' : 'end' };
+        if (dy > 0.3 || f.s > 25 && f.s < tr.len - 25) sound.whoosh();
+        if (!profile.skySeen) { profile.skySeen = true; save(); toast('🎢 On the sky track. Hold the throttle, keep to the middle, and carry speed into the loop.', { ms: 6000 }); }
+        return;
+      }
+      if (dy > 0.3) { // into the side of the raised ramp: it's solid
+        const sgn = Math.sign(w) || 1, nx = -th[2] * sgn, nz = th[0] * sgn; // out from the deck, towards you
+        v.x = px; v.z = pz;
+        const vn = v.vx * nx + v.vz * nz;
+        if (vn < 0) { v.vx -= nx * vn * 1.4; v.vz -= nz * vn * 1.4; if (-vn > 3) { sound.crash(-vn * 0.5); game.shake = Math.min(1, -vn * 0.05); } }
+        v.vf = Math.hypot(v.vx, v.vz) * Math.sign(v.vx * Math.sin(v.heading) - v.vz * Math.cos(v.heading) || 1);
+        return;
+      }
     }
   }
 }
 function tickSky(v, dt, inp) {
-  const S = game.sky, ch = S.ch, tr = S.tr;
+  const S = game.sky, ch = S.ch, tr = S.tr, D = S.dir;
   if (ch.stunts?.sky !== tr) { skyFall(v, null); return; } // the tile went (or Gamer mode was switched off)
   let f = frameAt(tr, S.s, S.i); S.i = f.i;
-  let T = f.t, N = f.n, R = cross3(T, N);
+  let T = f.t.map((x) => x * D), N = f.n, R = cross3(T, N); // the way you're going, and your right
   const top = 30; // about 110 km/h, whatever you drive
   const a = inp.throttle * 11 - inp.brake * 16 - 0.004 * S.v * Math.abs(S.v) - 9.81 * T[1];
   S.v = Math.max(-25, Math.min(top, S.v + a * dt));
   S.top = Math.max(S.top, S.v);
-  S.s += S.v * dt;
+  S.s += D * S.v * dt;
   if (!f.loop) {
-    const rh = v3n(-T[2], 0, T[0]), cen = -f.k * S.v * S.v; // the bend pushes outwards; the bank (gravity along the tilted deck) pushes in
+    const rh = v3n(-T[2], 0, T[0]), cen = -f.k * D * S.v * S.v; // the bend pushes outwards; the bank (gravity along the tilted deck) pushes in
     const aw = -9.81 * R[1] + cen * (rh[0] * R[0] + rh[2] * R[2]);
     S.wv += (aw + inp.steer * 12 - S.wv * 1.6) * dt;
   } else S.wv += (inp.steer * 6 - S.wv * 3) * dt;
   S.w += S.wv * dt;
   if (Math.abs(S.w) > SKY_W / 2 + 0.2) { skyFall(v, '💥 Off the edge.', T, R); return; }
   if (f.loop && N[1] < -0.15 && (S.v * S.v) / tr.loopR < 9.81 * -N[1] * 0.85) { skyFall(v, '💥 Too slow for the loop.', T, R); return; }
-  if (S.s >= tr.len - 0.3) { skyFinish(v, frameAt(tr, tr.len, S.i)); return; }
-  if (S.s < 0 && S.v < 0) { skyFinish(v, frameAt(tr, 0, 1), true); return; } // rolled back off the start
-  f = frameAt(tr, S.s, S.i); T = f.t; N = f.n; R = cross3(T, N);
+  const ahead = D > 0 ? tr.len - S.s : S.s, behind = D > 0 ? S.s : tr.len - S.s;
+  if (ahead <= 0.3) { skyFinish(v, frameAt(tr, D > 0 ? tr.len : 0, S.i)); return; }
+  if (behind < 0 && S.v < 0) { skyFinish(v, frameAt(tr, D > 0 ? 0 : tr.len, S.i), true); return; } // rolled back off where you joined
+  f = frameAt(tr, S.s, S.i); T = f.t.map((x) => x * D); N = f.n; R = cross3(T, N);
   const pos = [f.p[0] + R[0] * S.w, f.p[1] + R[1] * S.w, f.p[2] + R[2] * S.w];
   v.x = ch.ox + pos[0] * ch.sx; v.y = pos[1]; v.z = ch.oz + pos[2];
   if (!f.loop && Math.hypot(T[0], T[2]) > 0.3) v.heading = Math.atan2(T[0], -T[2]);
@@ -2510,21 +2529,21 @@ function skyFall(v, msg, T, R) {
     v.vf = Math.hypot(v.vx, v.vz);
   }
   v.grounded = false; v.air = 0; v.airH = 0; v.takeoff = { x: v.x, z: v.z }; v.pitch = 0; v.roll = 0;
-  if (msg) { toast(`${msg} Back to the ramp to try again.`, { ms: 3500 }); sound.crash(1.5); }
+  if (msg) { toast(`${msg} Back to a ramp to try again.`, { ms: 3500 }); sound.crash(1.5); }
 }
 function skyFinish(v, f, back = false) {
   const S = game.sky;
-  game.sky = null; game.skyCool = performance.now() + 3000;
-  const T = f.t, sp = Math.abs(S.v);
+  game.sky = null; game.skyCool = performance.now() + 2500;
+  const sp = Math.abs(S.v), T = f.t.map((x) => x * S.dir);
   v.x = S.ch.ox + f.p[0] * S.ch.sx; v.z = S.ch.oz + f.p[2];
   v.heading = Math.atan2(T[0], -T[2]) + (back ? Math.PI : 0);
   const [fx, fz] = v.fwd();
   v.vx = fx * sp; v.vz = fz * sp; v.vy = 0; v.vf = sp; v.pitch = 0; v.roll = 0;
   v.settle(world);
-  if (back) return;
+  if (back || (performance.now() - S.t0) < 4000) return; // rolled off, or only crossed the flat end
   const secs = (performance.now() - S.t0) / 1000, pay = 120 + Math.round(S.top * 1.5);
   profile.coins += pay; profile.stats.skyTracks = (profile.stats.skyTracks || 0) + 1; save(); sound.chime(); checkUnlocks();
-  sidePop(`<b>🏁 Sky track complete</b><br><span class="dim">${secs.toFixed(1)} s · top speed ${Math.round(game.mph ? S.top * 2.237 : S.top * 3.6)} ${game.mph ? 'mph' : 'km/h'} · +${pay} coins</span>`, 'note', 5000);
+  sidePop(`<b>🏁 Sky track complete${S.dir < 0 ? ', backwards' : ''}</b><br><span class="dim">${secs.toFixed(1)} s · top speed ${Math.round(game.mph ? S.top * 2.237 : S.top * 3.6)} ${game.mph ? 'mph' : 'km/h'} · +${pay} coins</span>`, 'note', 5000);
 }
 
 // ---------- the turnaround: a giant quarter-pipe when the map ahead surely can't load in time ----------
@@ -2658,7 +2677,7 @@ function frame(now) {
     const h = Math.min(STEP, acc); acc -= h;
     for (const e of v.step(h, inp, ctx)) handleEvent(e);
   }
-  if (!game.sky) checkSkyEntry(v);
+  if (!game.sky) checkSkyEntry(v, x0, z0);
   moved = Math.hypot(v.x - x0, v.z - z0);
   profile.stats.km += moved / 1000;
   (profile.odo ||= {})[v.kind] = (profile.odo[v.kind] || 0) + moved / 1000; // each vehicle's own odometer (km)
@@ -3076,7 +3095,7 @@ function tickStyle(dt, inp) {
 const ATTRIB = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL), tiles by <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>. Elevation: AWS Terrain Tiles (Mapzen). Weather &amp; waves: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0). Places: Nominatim. Postcards: Wikipedia / Wikimedia Commons (free licences). Street photos: <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> contributors (CC BY-SA 4.0). Aircraft: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL). Earthquakes: <a href="https://earthquake.usgs.gov" target="_blank" rel="noopener">USGS</a>. Sounds (trimmed), via Wikimedia Commons: car horn by 15HPanska_Ruttner_Jan (CC0), truck horn from a city bus by Work With Sounds / Technical Museum of Slovenia (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), ship horn by Tvabutzku1234 (CC0) and dog bark by Amada44 (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>).';
 
 // ---------- boot ----------
-if (DEV) window.__er = { game, world, renderer, scene, camera, traffic, trains, live, skyTrack: { check: (v) => checkSkyEntry(v), tick: (v, dt, i) => tickSky(v, dt, i) }, sky, profile, input, radio, sound, camCtl, wake, debris, openStreetView, get streetView() { return streetView; }, get turn() { return game.turn; }, startSkydive, toggleAutopilot, frameBudget, cheats, get split() { return split; }, startSplit, stopSplit, dbg: { get coinAcc() { return coinAcc; }, get coinT() { return coinT; }, get coneAcc() { return coneAcc; } } };
+if (DEV) window.__er = { game, world, renderer, scene, camera, traffic, trains, live, skyTrack: { check: (v, px, pz) => checkSkyEntry(v, px, pz), tick: (v, dt, i) => tickSky(v, dt, i) }, sky, profile, input, radio, sound, camCtl, wake, debris, openStreetView, get streetView() { return streetView; }, get turn() { return game.turn; }, startSkydive, toggleAutopilot, frameBudget, cheats, get split() { return split; }, startSplit, stopSplit, dbg: { get coinAcc() { return coinAcc; }, get coinT() { return coinT; }, get coneAcc() { return coneAcc; } } };
 pruneRaces();
 world.stuntMode = profile.settings.mode || 'explorer';
 cheats.noDamage = !!profile.settings.noDamage;
