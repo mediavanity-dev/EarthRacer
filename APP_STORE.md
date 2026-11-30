@@ -38,7 +38,7 @@ Run workflow** (or `gh workflow run ios-testflight.yml`). The run number is the 
 
 The same four values as Alchemy, Standards and OpenEarth (secrets are per repo):
 `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (the whole `.p8` file, including the
-BEGIN/END lines). The values are in `Alchemy_AppStoreData` next to this project.
+BEGIN/END lines). The values are in `_AppStoreData` next to this project.
 
 ## TestFlight
 
