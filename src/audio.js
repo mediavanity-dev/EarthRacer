@@ -6,7 +6,7 @@ const fetchClip = (base, name) => fetch(`${base}sounds/${name}.mp3`).then((r) =>
 
 export class Sound {
   constructor() {
-    this.ctx = null; this.muted = false; this.kind = 'car'; this.samples = {};
+    this.ctx = null; this.muted = false; this.kind = 'car'; this.samples = {}; this.sampleCtx = {}; // (which engine decoded each)
     // fetch the recordings straight away (once), so they're ready the moment sound starts
     const base = import.meta.env.BASE_URL || './';
     this.raw = {}; for (const n of CLIPS) { this.raw[n] = fetchClip(base, n); this.raw[n].catch(() => {}); }
@@ -110,7 +110,7 @@ export class Sound {
     const bytes = this.raw[name] || (this.raw[name] = fetchClip(base, name));
     return bytes
       .then((b) => new Promise((ok, no) => { const p = ctx.decodeAudioData(b.slice(0), ok, no); p?.catch?.(no); })) // callback form too: older WebKit
-      .then((buf) => { if (this.ctx === ctx || !this.samples[name]) this.samples[name] = buf; return buf; })
+      .then((buf) => { if (this.ctx === ctx || !this.samples[name]) { this.samples[name] = buf; this.sampleCtx[name] = ctx; } return buf; })
       .catch((e) => { if (this.raw[name] === bytes) delete this.raw[name]; throw e; }); // fetch again next time
   }
   /** Play a recording. If it isn't decoded yet (just after the sound restarted), wait the few
@@ -123,8 +123,10 @@ export class Sound {
       const g = this.ctx.createGain(); g.gain.value = gain;
       src.connect(g).connect(this.fx || this.master); src.start();
     };
+    // only a copy decoded by this engine: after iOS rebuilds the sound, a clip from the old engine can
+    // play as silence, so wait the few milliseconds for this engine's own copy instead
     const buf = this.samples?.[name];
-    if (buf) { play(buf); return true; }
+    if (buf && this.sampleCtx[name] === this.ctx) { play(buf); return true; }
     if (!this.raw[name] && !CLIPS.includes(name)) return false;
     const ctx = this.ctx, t0 = performance.now();
     this.decode(name, ctx).then((b) => { if (this.ctx === ctx && performance.now() - t0 < 1500) play(b); }).catch(() => fallback?.());
@@ -202,9 +204,11 @@ export class Sound {
   checkpoint() { this.tone([880, 1175], 0.1, 'square', 0.07); }
   fail() { this.tone([330, 247], 0.18, 'sawtooth', 0.08); }
   /** A real horn: a car's, a heavy vehicle's air horn (a city bus) or a ship's, pitched for the vehicle. */
+  // Never a synthesised beep: if the sound hasn't started yet, the horn press (a tap or a key) starts it,
+  // and the recording plays the moment it's ready; if a clip can't be had, the car horn stands in.
   horn(rate = 1, clip = 'horn') {
-    const beep = () => this.tone([392, 494], 0.35, 'square', 0.08); // only if the recordings can't be had at all
-    if (!this.sample(clip, 0.7, rate, () => (clip !== 'horn' ? this.sample('horn', 0.7, rate, beep) : beep()))) beep();
+    if (!this.ctx) this.start();
+    this.sample(clip, 0.7, rate, () => { if (clip !== 'horn') this.sample('horn', 0.7, rate); });
   }
   /** A bicycle bell: two quick strikes of a small brass dome (bright, inharmonic partials that ring on). */
   bell() {
@@ -219,7 +223,7 @@ export class Sound {
     };
     strike(0, 1); strike(0.16, 0.85); // ring-ring
   }
-  bark() { if (!this.sample('bark', 0.85, 1, () => this.tone([520, 380], 0.09, 'sawtooth', 0.12))) { this.tone([520, 380], 0.09, 'sawtooth', 0.12); setTimeout(() => this.tone([560, 400], 0.09, 'sawtooth', 0.1), 180); } }
+  bark() { if (!this.ctx) this.start(); this.sample('bark', 0.85, 1); }
   squeak() { this.tone([1900, 2400, 1700], 0.07, 'sine', 0.1); }
   /** A cartoon quack: a buzzy, nasal, kazoo-like "WAK" that drops in pitch, with a wobble. */
   quack() {
