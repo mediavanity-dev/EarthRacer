@@ -126,6 +126,31 @@ function clipRing(ring, E) {
   return out;
 }
 
+// Cut a polyline to the tile square [0,E]², into as many pieces as cross it. (Tiles carry a margin
+// of their neighbours' data; left in, those points were squashed onto the tile's edge, drawing phantom
+// strips of road and railway along the seams, under trees and buildings.)
+function clipLine(line, E) {
+  const parts = [];
+  let cur = null;
+  for (let i = 1; i < line.length; i++) {
+    let [x0, y0] = line[i - 1], [x1, y1] = line[i];
+    let t0 = 0, t1 = 1;
+    const dx = x1 - x0, dy = y1 - y0;
+    const ok = [[-dx, x0], [dx, E - x0], [-dy, y0], [dy, E - y0]].every(([p, q]) => {
+      if (p === 0) return q >= 0;
+      const t = q / p;
+      if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
+      return true;
+    });
+    if (!ok) { cur = null; continue; }
+    const a = [x0 + dx * t0, y0 + dy * t0], b = [x0 + dx * t1, y0 + dy * t1];
+    if (!cur || t0 > 0) { cur = [a]; parts.push(cur); }
+    cur.push(b);
+    if (t1 < 1) cur = null;
+  }
+  return parts.filter((pl) => pl.length >= 2 && Math.hypot(pl[pl.length - 1][0] - pl[0][0], pl[pl.length - 1][1] - pl[0][1]) > 0.5);
+}
+
 function stripClose(r) {
   if (r.length > 1 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1]) return r.slice(0, -1);
   return r;
@@ -210,7 +235,7 @@ export function normalizeTile(vt) {
       const width = isRail ? 4 : ROAD_W[p.class];
       if (!width) continue;
       const cls = isRail ? 'rail' : p.class === 'path' || p.class === 'track' ? 'path' : 'road';
-      for (const line of f.loadGeometry()) {
+      for (const line of f.loadGeometry().flatMap((l) => (l.length < 2 ? [] : clipLine(pts(l), E)).map((pl) => pl.map(([x, y]) => ({ x, y }))))) {
         if (line.length < 2) continue;
         out.lines.push(isRail ? { cls, width, pts: pts(line), sub: p.subclass || p.class, svc: p.service || null, bridge: p.brunnel === 'bridge' } : { cls, width, pts: pts(line) });
         // driveable ways, with what a vehicle needs to know about them
@@ -218,7 +243,8 @@ export function normalizeTile(vt) {
           out.roads.push({
             cls: p.class, width: p.class === 'path' ? (p.subclass === 'cycleway' ? 2.5 : 1.8) : width,
             unpaved: p.surface === 'unpaved' || p.class === 'track', bridge: p.brunnel === 'bridge',
-            oneway: p.oneway === 1, ramp: p.ramp === 1, sub: p.subclass || null, pts: pts(line),
+            // one-way against the way's own direction (-1): turned round, so every one-way runs along its points
+            oneway: p.oneway === 1 || p.oneway === -1, ramp: p.ramp === 1, sub: p.subclass || null, pts: p.oneway === -1 ? pts(line).reverse() : pts(line),
           });
         }
       }

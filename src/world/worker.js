@@ -756,36 +756,52 @@ async function build({ x, y, opts }) {
   const pxOfLon = (lon) => (((lon + 180) / 360) * tiles - x) * E;
   const pyOfLat = (lat) => { const r = (lat * Math.PI) / 180; return (((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * tiles - y) * E; };
   const rrT = rng(seed ^ 0x7a11);
-  // A mapped tree is where it really is, usually right at the kerb or between the kerb and a mapped
-  // pavement: test it against the actual width of the carriageway (the coarse props grid around
-  // roads and paths would wrongly sweep away most street trees). Paths and pavements don't count.
-  const inCarriageway = (() => {
-    if (!realT.length) return () => false;
-    const G = 64, gc = E / G, grid = new Map();
+  // Trees never reach over a road. Clearance from the nearest carriageway edge (m; negative = in the
+  // road), with the way out from it. Footpaths and pavements don't count: trees may hang over those.
+  const roadClear = (() => {
+    const G = 64, gc = E / G, grid = new Map(), reach = 8 / mPerPx;
     for (const rd of fabric.roads) {
-      if (rd.cls === 'path' || rd.cls === 'pedestrian' || rd.cls === 'track') continue;
+      if (rd.cls === 'path' || rd.cls === 'pedestrian') continue;
       const half = rd.width / 2 / mPerPx;
       for (let k = 1; k < rd.pts.length; k++) {
         const [ax, ay] = rd.pts[k - 1], [bx, by] = rd.pts[k], seg = [ax, ay, bx, by, half];
-        const c0 = Math.floor((Math.min(ax, bx) - half) / gc), c1 = Math.floor((Math.max(ax, bx) + half) / gc);
-        const r0 = Math.floor((Math.min(ay, by) - half) / gc), r1 = Math.floor((Math.max(ay, by) + half) / gc);
+        const c0 = Math.floor((Math.min(ax, bx) - half - reach) / gc), c1 = Math.floor((Math.max(ax, bx) + half + reach) / gc);
+        const r0 = Math.floor((Math.min(ay, by) - half - reach) / gc), r1 = Math.floor((Math.max(ay, by) + half + reach) / gc);
         for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const key = r * 1000 + c; (grid.get(key) || grid.set(key, []).get(key)).push(seg); }
       }
     }
     return (px, py) => {
+      let best = Infinity, ox = 0, oy = 0;
       for (const [ax, ay, bx, by, half] of grid.get(Math.floor(py / gc) * 1000 + Math.floor(px / gc)) || []) {
         const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
         const t = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
-        if (Math.hypot(px - ax - dx * t, py - ay - dy * t) < half) return true;
+        const qx = px - ax - dx * t, qy = py - ay - dy * t, d = Math.hypot(qx, qy), c = (d - half) * mPerPx;
+        if (c < best) { best = c; ox = d ? qx / d : 0; oy = d ? qy / d : 0; }
       }
-      return false;
+      return { c: best, ox, oy };
     };
   })();
+  const CROWN = 1.02; // how far a crown reaches, as a share of its radius (a hair more, for the sway in the wind)
+  // A mapped tree is where it really is, usually right at the kerb: in the roadway it's left out; at the
+  // kerb its crown is made to fit, or it's stood a little further back (at most 2.5 m) so it doesn't hang over the road.
   for (let i = 0; i < realT.length && blobs.length + cones.length < maxTrees; i += 3) {
-    const px = pxOfLon(realT[i + 1]), py = pyOfLat(realT[i]);
-    if (px < 0 || py < 0 || px >= E || py >= E || (maskAt(px, py) & 1) || inCarriageway(px, py) || inBuilding(px, py)) continue; // never in the roadway
+    let px = pxOfLon(realT[i + 1]), py = pyOfLat(realT[i]);
+    if (px < 0 || py < 0 || px >= E || py >= E || (maskAt(px, py) & 1) || inBuilding(px, py)) continue;
+    const rc = roadClear(px, py);
+    if (rc.c < 0) continue; // never in the roadway
+    let radius = 1.8 + rrT() * 2.2;
+    if (rc.c < radius * CROWN) {
+      radius = Math.max(1.2, rc.c / CROWN);
+      const need = radius * CROWN - rc.c;
+      if (need > 0) {
+        if (need > 2.5) continue;
+        const nx = px + (rc.ox * need) / mPerPx, ny = py + (rc.oy * need) / mPerPx;
+        if (inBuilding(nx, ny) || (maskAt(nx, ny) & 1) || roadClear(nx, ny).c < radius * CROWN - 0.05) continue;
+        px = nx; py = ny;
+      }
+    }
     const needle = realT[i + 2] === 1;
-    (needle ? cones : blobs).push(treeInstance(X(px), H(px, py), Z(py), 1.8 + rrT() * 2.2, needle ? 'evergreen-needle' : 'deciduous', season, rrT));
+    (needle ? cones : blobs).push(treeInstance(X(px), H(px, py), Z(py), radius, needle ? 'evergreen-needle' : 'deciduous', season, rrT));
     realCells.add(`${Math.floor(px / cellPx)},${Math.floor(py / cellPx)}`);
   }
   for (let ai = 0; ai < fabric.areas.length && blobs.length + cones.length < maxTrees; ai++) {
@@ -803,7 +819,9 @@ async function build({ x, y, opts }) {
       if (!insidePoly(px, py, a.rings) || blocked(px, py)) continue;
       if ((a.cls === 'park' || a.cls === 'cemetery') && realCells.has(`${Math.floor(px / cellPx)},${Math.floor(py / cellPx)}`)) continue; // mapped trees here already
       const small = a.cls === 'scrub';
-      const radius = small ? 0.9 + rr() * 0.9 : 2 + rr() * 2.4;
+      let radius = small ? 0.9 + rr() * 0.9 : 2 + rr() * 2.4;
+      const clr = roadClear(px, py).c; // (a made-up tree shrinks to fit beside a road, or isn't planted)
+      if (clr < radius * CROWN) { if (clr < (small ? 0.8 : 1.4) * CROWN) continue; radius = clr / CROWN; }
       const evergreen = !small && a.cls === 'wood' && rr() < evergreenShare;
       (evergreen ? cones : blobs).push(treeInstance(X(px), H(px, py), Z(py), radius, evergreen ? 'evergreen-needle' : 'deciduous', season, rr));
       k++;
