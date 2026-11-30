@@ -108,7 +108,7 @@ export class World {
       if (this.chunks.get(key) !== entry) { payload.texture?.close?.(); return; }
       const chunk = makeChunk(payload, { anisotropy: this.anisotropy });
       chunk.region = region;
-      try { addStunts(chunk, this.stuntMode || 'explorer'); } catch (e) { console.warn('stunts', e); }
+      try { addStunts(chunk, this.stuntMode || 'explorer', this.driveSide); } catch (e) { console.warn('stunts', e); }
       entry.chunk = chunk;
       entry.state = 'ready';
       this.place(chunk);
@@ -189,7 +189,7 @@ export class World {
       const old = entry.chunk;
       const chunk = makeChunk(payload, { anisotropy: this.anisotropy });
       chunk.region = old.region;
-      try { addStunts(chunk, this.stuntMode || 'explorer'); } catch (e) { console.warn('stunts', e); }
+      try { addStunts(chunk, this.stuntMode || 'explorer', this.driveSide); } catch (e) { console.warn('stunts', e); }
       this.place(chunk);
       this.scene.add(chunk.group);
       this.scene.remove(old.group); old.dispose();
@@ -248,7 +248,13 @@ export class World {
   setStuntMode(mode) {
     if (mode === this.stuntMode) return;
     this.stuntMode = mode;
-    for (const c of this.readyChunks()) { try { addStunts(c, mode); } catch (e) { console.warn('stunts', e); } }
+    for (const c of this.readyChunks()) { try { addStunts(c, mode, this.driveSide); } catch (e) { console.warn('stunts', e); } }
+  }
+  /** Which side people drive on here ('left' or 'right'): ramps on two-way roads face their lane's traffic. */
+  setDriveSide(side) {
+    if (!side || side === this.driveSide) return;
+    this.driveSide = side;
+    for (const c of this.readyChunks()) { try { addStunts(c, this.stuntMode || 'explorer', side); } catch (e) { console.warn('stunts', e); } }
   }
   /** A jump ramp or water kicker under a scene point: { y, slope, fx, fz } or null. */
   rampAt(x, z) { const c = this.chunkAt(x, z); return c?.stunts ? rampAt(c.stunts, (x - c.ox) / c.sx, z - c.oz) : null; }

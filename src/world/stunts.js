@@ -77,7 +77,7 @@ const mats = {
  * mode 'explorer': a few ramps, kickers, gates and hoops. mode 'gamer': many more, ramps on
  * ordinary roads too, plus coin trails, boost pads and cone clusters to smash through.
  */
-export function addStunts(chunk, mode = 'explorer') {
+export function addStunts(chunk, mode = 'explorer', side = 'right') {
   removeStunts(chunk);
   const G = mode === 'gamer';
   const N = G ? { ramps: 9, roadRamps: 7, kicks: 6, gates: 6, hoops: 3, coins: 10, boosts: 8, cones: 7 }
@@ -113,7 +113,11 @@ export function addStunts(chunk, mode = 'explorer') {
   for (let k = 0; k < 40 && st.ramps.length < N.ramps + N.roadRamps && roadsFor.length; k++) {
     const p = onRoad(roadsFor[Math.floor(r() * roadsFor.length)]);
     if (!p || !far(st.ramps, p.x, p.z, G ? 90 : 120) || water(p.x, p.z) || (p.rd.f & 2)) continue;
-    st.ramps.push({ x: p.x, z: p.z, a: p.a + (r() < 0.5 ? Math.PI : 0), y: p.y - 0.05, ...RAMP });
+    // facing the way the traffic goes: along a one-way street; on a two-way road, in one lane and
+    // facing that lane's traffic (the lane on the right of its direction where people drive on the right)
+    if (p.rd.f & 4) { st.ramps.push({ x: p.x, z: p.z, a: p.a, y: p.y - 0.05, ...RAMP }); continue; }
+    const back = r() < 0.5, a = p.a + (back ? Math.PI : 0), [fx, fz] = fw(a), off = Math.max(0, p.rd.w / 4 - 0.3) * (side === 'left' ? -1 : 1);
+    st.ramps.push({ x: p.x - fz * off, z: p.z + fx * off, a, y: p.y - 0.05, ...RAMP });
   }
   // kickers and buoy gates on open water
   for (let k = 0; k < 90 && st.kicks.length < N.kicks; k++) {

@@ -463,6 +463,7 @@ function setCountry(w, lat, lon) {
     // the radio follows you: a new country means that country's stations
     if (radio.station && radio.cc && radio.cc !== w.cc) radio.next(w.cc);
     game.country = w.cc; game.side = drivingSide(w.cc); game.mph = usesMph(w.cc); game.place = w.place;
+    world.setDriveSide(game.side);
     traffic.side = game.side;
   }
   nowPlaying();
@@ -2052,7 +2053,14 @@ function updateCamera(dt) {
     const { T, N, pos } = game.sky.f, back = (game.cam === 1 ? 22 : 10) + speed * 0.05, up = game.cam === 1 ? 9 : 3.6;
     target.set(pos[0] - T[0] * back + N[0] * up, pos[1] - T[1] * back + N[1] * up, pos[2] - T[2] * back + N[2] * up);
     look.set(pos[0] + T[0] * 8 + N[0], pos[1] + T[1] * 8 + N[1], pos[2] + T[2] * 8 + N[2]);
-    camPos.lerp(target, 1 - Math.exp(-dt * 9)); camLook.lerp(look, 1 - Math.exp(-dt * 14));
+    const lc = game.sky.f.lc, inLoop = !!lc || performance.now() - game.sky.f.loopT < 600;
+    if (lc) { // keep the camera inside the loop: behind along the curve, never out past the deck
+      const R3 = game.sky.f.R, cx = target.x - lc[0], cy = target.y - lc[1], cz = target.z - lc[2];
+      const ax = cx * R3[0] + cy * R3[1] + cz * R3[2], rx = cx - R3[0] * ax, ry = cy - R3[1] * ax, rz = cz - R3[2] * ax, rl = Math.hypot(rx, ry, rz), lim = game.sky.tr.loopR * 0.55;
+      if (rl > lim) { const k = lim / rl; target.set(lc[0] + R3[0] * ax + rx * k, lc[1] + R3[1] * ax + ry * k, lc[2] + R3[2] * ax + rz * k); }
+      look.set(pos[0] + N[0] * 0.8, pos[1] + N[1] * 0.8, pos[2] + N[2] * 0.8); // and look at the car itself
+    }
+    camPos.lerp(target, 1 - Math.exp(-dt * (inLoop ? 16 : 9))); camLook.lerp(look, 1 - Math.exp(-dt * 14));
     skyUp.lerp(new THREE.Vector3(N[0], N[1], N[2]), 1 - Math.exp(-dt * 6)).normalize();
   } else if (game.cam === 3) {
     // straight down from above, the direction of travel at the top of the screen
@@ -2518,7 +2526,9 @@ function tickSky(v, dt, inp) {
   if (!f.loop && Math.hypot(T[0], T[2]) > 0.3) v.heading = Math.atan2(T[0], -T[2]);
   v.vx = T[0] * S.v; v.vz = T[2] * S.v; v.vy = T[1] * S.v; v.vf = S.v; v.grounded = true; v.air = 0; v.pitch = 0; v.roll = 0; v.steer = inp.steer;
   S.q.setFromRotationMatrix(skyM4.makeBasis(skyA.set(R[0], R[1], R[2]), skyB.set(N[0], N[1], N[2]), skyC.set(-T[0], -T[1], -T[2])));
-  S.f = { T, N, pos: [v.x, v.y, v.z] };
+  // in the loop: its centre and axis, so the camera can stay inside it (on the car's side of the deck)
+  const lc = f.loop ? [v.x + N[0] * tr.loopR, v.y + N[1] * tr.loopR, v.z + N[2] * tr.loopR] : null;
+  S.f = { T, N, R, pos: [v.x, v.y, v.z], lc, loopT: f.loop ? performance.now() : (S.f?.loopT || 0) };
 }
 function skyFall(v, msg, T, R) {
   const S = game.sky;
