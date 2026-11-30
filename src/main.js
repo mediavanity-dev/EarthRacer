@@ -18,7 +18,7 @@ import { PlaneView } from './world/planeView.js';
 import { startGame, GAMES, gamesFor, rivalTarget } from './ui/minigames.js';
 import { profile, save, flush, resetProfile, randomLeft, randomUnlimited, nextWeekReset, RANDOM_PER_WEEK } from './game/profile.js';
 import { fetchWeather, whereIs, searchPlace, waveHeight, postcard, drivingSide, usesMph, flag } from './data/services.js';
-import { haversine, offsetGeo } from './geo.js';
+import { haversine, offsetGeo, chunkBounds } from './geo.js';
 import { Input } from './input.js';
 import { L, isEnglish } from './i18n.js';
 import { Sound } from './audio.js';
@@ -1824,6 +1824,7 @@ function watchFrame(dt) {
   ferry.userData.glass.emissive.setRGB(env.night * 0.95, env.night * 0.78, env.night * 0.45);
   updateDeckLabels(dt, q.x, q.z, ready, b);
   sound.update({ vx: 6, vz: 0, kind: 'boat', rpm: 0.35, grounded: true, slip: 0, surface: 'water', spec: { fuel: 0 }, damage: 0 }, {});
+  hazeCull(camera);
   renderer.render(scene, camera);
   if (now - watchInfoAt > 1000) {
     watchInfoAt = now;
@@ -2438,6 +2439,7 @@ function tickSplit(dt, ctx) {
   }
 }
 function renderSplit() {
+  hazeCull(null); // two cameras: draw every tile
   const W = innerWidth, H = innerHeight, half = Math.floor(W / 2);
   renderer.setScissorTest(true);
   camera.aspect = half / H; camera.updateProjectionMatrix();
@@ -2641,6 +2643,58 @@ async function checkHeat(dt) {
   try { const r = await window.__tipJar?.thermal?.(); if (r && Number.isFinite(r.state)) heat = Math.min(3, r.state); } catch { /* older app without it */ }
   applyCool();
 }
+// ---------- not drawing what the haze already hides ----------
+// The sky behind everything is one flat colour, and the haze (linear fog) is set to that same colour every frame, so a
+// point whose distance along the view direction is past fog.far is drawn as exactly the sky colour: invisible work.
+// Map tiles lie up to two tiles (several km) away while the haze ends at 1.4 km (0.4 km in fog), so a whole tile
+// that sits entirely past fog.far is skipped. Measured on a conservative box (the tile plus a margin, from its lowest
+// to its highest geometry plus a margin), with the same depth the fog uses, so nothing that shows even faintly is
+// skipped. Objects that ignore the haze
+// (aircraft, the portal, the beacon) are not map tiles and are untouched.
+const _hzFwd = new THREE.Vector3(), _hzPos = new THREE.Vector3();
+const HAZE_MARGIN = 250, HAZE_YMARGIN = 150, M_PER_DEG = 111319.49;
+const _hzBox = new THREE.Box3();
+// lowest and highest geometry in a tile (measured once per tile; instanced trees and stunts included)
+function tileHeights(chunk) {
+  const sig = chunk.group.children.length + ':' + chunk.group.children.at(-1)?.id;
+  if (chunk._hzY && chunk._hzN === sig) return chunk._hzY; // re-measured when stunts are added or removed
+  let lo = Infinity, hi = -Infinity;
+  const g = chunk.group;
+  g.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), rel = new THREE.Matrix4();
+  g.traverse((o) => {
+    if (!o.geometry) return;
+    if (o.isInstancedMesh) { o.computeBoundingBox(); _hzBox.copy(o.boundingBox); } else { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); _hzBox.copy(o.geometry.boundingBox); }
+    if (_hzBox.isEmpty()) return;
+    _hzBox.applyMatrix4(rel.multiplyMatrices(inv, o.matrixWorld)); // into the tile's own frame
+    lo = Math.min(lo, _hzBox.min.y); hi = Math.max(hi, _hzBox.max.y);
+  });
+  if (!Number.isFinite(lo)) { lo = -1000; hi = 9000; }
+  chunk._hzN = sig;
+  return (chunk._hzY = [lo - HAZE_YMARGIN, hi + HAZE_YMARGIN]);
+}
+
+let hazeOff = false; // dev switch: window.__er.hazeOff = true draws everything (for comparisons)
+function hazeCull(cam) {
+  const fog = scene.fog;
+  const on = !!cam && !hazeOff && fog?.isFog && Number.isFinite(fog.far);
+  if (on) { cam.updateMatrixWorld(); cam.getWorldPosition(_hzPos); cam.getWorldDirection(_hzFwd); }
+  const cos0 = world.frame.cos0;
+  for (const c of world.chunks.values()) {
+    const g = c.chunk?.group;
+    if (!g) continue;
+    if (!on) { g.visible = true; continue; }
+    const b = chunkBounds(c.i, c.j);
+    const hx = Math.abs(b.e - b.w) / 2 * M_PER_DEG * cos0 + HAZE_MARGIN, hz = Math.abs(b.n - b.s) / 2 * M_PER_DEG + HAZE_MARGIN;
+    // nearest point of the box along the view direction (linear, so its minimum is at a corner)
+    const dx = g.position.x - _hzPos.x, dz = g.position.z - _hzPos.z;
+    const [ylo, yhi] = tileHeights(c.chunk);
+    const minDepth = dx * _hzFwd.x + dz * _hzFwd.z - hx * Math.abs(_hzFwd.x) - hz * Math.abs(_hzFwd.z)
+      + Math.min((g.position.y + ylo - _hzPos.y) * _hzFwd.y, (g.position.y + yhi - _hzPos.y) * _hzFwd.y);
+    g.visible = minDepth <= fog.far + 1;
+  }
+}
+
 function frame(now) {
   if (TIMER) setTimeout(() => frame(performance.now()), 16); else requestAnimationFrame(frame);
   if (!TIMER && now - last < frameBudget() - 3) return; // not time for the next frame yet
@@ -2651,6 +2705,7 @@ function frame(now) {
   if (game.state === 'watch-plane' || game.state === 'watch-ferry') { watchFrame(dt); return; }
   if (game.state === 'skydive') { skydiveFrame(dt); return; }
   if (game.state !== 'driving' || !game.v) {
+    hazeCull(camera);
     renderer.render(scene, camera);
     return;
   }
@@ -2745,7 +2800,7 @@ function frame(now) {
   }
   waveT += dt;
   if (waveT > 120) { waveT = 0; updateWaves(); }
-  if (split) renderSplit(); else renderer.render(scene, camera);
+  if (split) renderSplit(); else { hazeCull(camera); renderer.render(scene, camera); }
 }
 
 function windVec() {
@@ -3105,7 +3160,7 @@ function tickStyle(dt, inp) {
 const ATTRIB = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL), tiles by <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>. Elevation: AWS Terrain Tiles (Mapzen). Weather &amp; waves: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0). Places: Nominatim. Postcards: Wikipedia / Wikimedia Commons (free licences). Street photos: <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> contributors (CC BY-SA 4.0). Aircraft: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL). Earthquakes: <a href="https://earthquake.usgs.gov" target="_blank" rel="noopener">USGS</a>. Sounds (trimmed), via Wikimedia Commons: car horn by 15HPanska_Ruttner_Jan (CC0), truck horn from a city bus by Work With Sounds / Technical Museum of Slovenia (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), ship horn by Tvabutzku1234 (CC0) and dog bark by Amada44 (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>).';
 
 // ---------- boot ----------
-if (DEV) window.__er = { game, world, renderer, scene, camera, traffic, trains, live, skyTrack: { check: (v, px, pz) => checkSkyEntry(v, px, pz), tick: (v, dt, i) => tickSky(v, dt, i) }, sky, profile, input, radio, sound, camCtl, wake, debris, openStreetView, get streetView() { return streetView; }, get turn() { return game.turn; }, startSkydive, toggleAutopilot, frameBudget, cheats, get split() { return split; }, startSplit, stopSplit, dbg: { get coinAcc() { return coinAcc; }, get coinT() { return coinT; }, get coneAcc() { return coneAcc; } } };
+if (DEV) window.__er = { hazeCull, get hazeOff() { return hazeOff; }, set hazeOff(v) { hazeOff = !!v; }, game, world, renderer, scene, camera, traffic, trains, live, skyTrack: { check: (v, px, pz) => checkSkyEntry(v, px, pz), tick: (v, dt, i) => tickSky(v, dt, i) }, sky, profile, input, radio, sound, camCtl, wake, debris, openStreetView, get streetView() { return streetView; }, get turn() { return game.turn; }, startSkydive, toggleAutopilot, frameBudget, cheats, get split() { return split; }, startSplit, stopSplit, dbg: { get coinAcc() { return coinAcc; }, get coinT() { return coinT; }, get coneAcc() { return coneAcc; } } };
 pruneRaces();
 world.stuntMode = profile.settings.mode || 'explorer';
 cheats.noDamage = !!profile.settings.noDamage;
