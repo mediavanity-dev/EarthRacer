@@ -3283,6 +3283,8 @@ if (DEV) window.__er = { gp, game, world, renderer, scene, camera, traffic, trai
 pruneRaces();
 world.stuntMode = profile.settings.mode || 'explorer';
 cheats.noDamage = !!profile.settings.noDamage;
+// the unlock-all phrase covers vehicles added after it was entered (the hawk in 1.4)
+if (profile.dev) for (const k of VEHICLE_ORDER) if (!profile.unlocked[k]) { profile.unlocked[k] = true; save(); }
 document.body.dataset.mode = world.stuntMode;
 $('#gscore').hidden = world.stuntMode !== 'gamer';
 resize();
