@@ -1,7 +1,7 @@
 // Sound, synthesised with Web Audio (nothing to download): an engine note that climbs through the
 // gears, tyre squeal when sliding, wind that rises with speed, rain, crashes and reward chimes.
 
-const CLIPS = ['horn', 'horn-truck', 'horn-ship', 'bark'];
+const CLIPS = ['horn', 'horn-truck', 'horn-ship', 'bark', 'hawk'];
 const fetchClip = (base, name) => fetch(`${base}sounds/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(name))));
 
 export class Sound {
@@ -223,15 +223,7 @@ export class Sound {
     };
     strike(0, 1); strike(0.16, 0.85); // ring-ring
   }
-  screech() { // a hawk's scream: a falling, rasping whistle
-    if (!this.ctx) this.start();
-    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), o2 = this.ctx.createOscillator(), g = this.ctx.createGain();
-    o.type = 'sawtooth'; o2.type = 'square';
-    o.frequency.setValueAtTime(3200, t); o.frequency.exponentialRampToValueAtTime(1700, t + 0.9);
-    o2.frequency.setValueAtTime(53, t); const g2 = this.ctx.createGain(); g2.gain.value = 600; o2.connect(g2); g2.connect(o.frequency);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.09, t + 0.08); g.gain.exponentialRampToValueAtTime(0.001, t + 1.0);
-    o.connect(g); g.connect(this.fx); o.start(t); o2.start(t); o.stop(t + 1.05); o2.stop(t + 1.05);
-  }
+  screech() { if (!this.ctx) this.start(); this.sample('hawk', 0.8, 1); } // a red-tailed hawk's cry (a real recording)
   bark() { if (!this.ctx) this.start(); this.sample('bark', 0.85, 1); }
   squeak() { this.tone([1900, 2400, 1700], 0.07, 'sine', 0.1); }
   /** A cartoon quack: a buzzy, nasal, kazoo-like "WAK" that drops in pitch, with a wobble. */

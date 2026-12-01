@@ -1,4 +1,4 @@
-Sounds in this folder, trimmed and re-encoded (MP3) from Wikimedia Commons:
+Sounds in this folder, trimmed and re-encoded (MP3) from Wikimedia Commons (the hawk from Pixabay):
 
 horn.mp3   from "Car Horn.wav" by 15HPanska_Ruttner_Jan, CC0 1.0 (public domain); its two honks, joined
            https://commons.wikimedia.org/wiki/File:Car_Horn.wav
@@ -11,5 +11,9 @@ horn-ship.mp3   from "Cruise ship Albatros ship horn.ogg" by Tvabutzku1234, CC0 
 bark.mp3   from "Barking of a dog.ogg" by Amada44, CC BY-SA 3.0
            https://commons.wikimedia.org/wiki/File:Barking_of_a_dog.ogg
            https://creativecommons.org/licenses/by-sa/3.0/
+
+hawk.mp3   from "Red-tailed hawk flying away" (sound 94358) by freesound_community, via Pixabay,
+           Pixabay Content License (free to use, no attribution required); trimmed and re-encoded
+           https://pixabay.com/service/license-summary/
 
 The trimmed clips are shared under the same licences as their originals.
