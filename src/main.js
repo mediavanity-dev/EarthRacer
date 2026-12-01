@@ -2399,7 +2399,8 @@ function updateModel(dt, v = game.v, m = game.model, st = game) {
   }
   if (ud.hawkWings) { // the hawk: flaps with the gas, glides with its wings out, folds them back to dive or perch
     const flap = v.flying && !v.diving ? (v.rpm > 0.3 ? Math.sin(t * 9) * 0.55 * v.rpm : 0.08) : 0;
-    for (const wg of ud.hawkWings) { wg.g.rotation.z = wg.sx * (v.flying ? flap : 0.9); wg.g.rotation.y = wg.sx * (v.diving ? -0.9 : v.flying ? 0 : -1.2); }
+    const tuck = v.diving || v.barrel; // wings folded in to the body to dive or roll
+    for (const wg of ud.hawkWings) { wg.g.rotation.z = wg.sx * (v.flying && !v.barrel ? flap : v.barrel ? 0.25 : 0.9); wg.g.rotation.y = wg.sx * (tuck ? -1.15 : v.flying ? 0 : -1.2); }
   }
   if (v.kind === 'cart' && Math.abs(v.vf) > 1) m.body.rotation.z = Math.sin(t * 22) * 0.02; // that one wobbly wheel
   // brake lights

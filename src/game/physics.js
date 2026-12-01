@@ -427,8 +427,12 @@ export class VehicleState {
       if (t > 0.2) { this.flying = true; this.vy = 5; this.vf = 9; this.y = ground + 0.6; ev.push({ type: 'takeoff' }); }
     } else {
       this.diving = b > 0.2;
-      // a barrel roll: tap the handbrake (the way you're steering, or to the right)
-      if (input.handbrake && !this.hbPrev && !this.barrel) { this.barrel = { t: 0, dir: input.steer < -0.15 ? -1 : 1 }; ev.push({ type: 'barrel', fast: this.vf > 15 }); }
+      // a barrel roll: tap the handbrake. It rolls the way you're turning (steering, or still banked from a
+      // turn); flying straight or diving, it takes turns, one way then the other
+      if (input.handbrake && !this.hbPrev && !this.barrel) {
+        const dir = input.steer < -0.15 ? -1 : input.steer > 0.15 ? 1 : (this.bank || 0) < -0.1 ? -1 : (this.bank || 0) > 0.1 ? 1 : (this.lastRoll = -(this.lastRoll || -1));
+        this.barrel = { t: 0, dir }; ev.push({ type: 'barrel', fast: this.vf > 15 });
+      }
       let want, climb;
       if (this.diving) { want = s.top; climb = -48 * b; }                  // wings folded: down like a stone
       else { want = 12 + t * (s.top - 12); climb = t > 0.05 ? -1.5 + t * 13 : -1.6; } // flap to climb and speed up; glide down slowly
@@ -436,10 +440,11 @@ export class VehicleState {
       const pull = this.diving && this.vy < 0 && agl < (this.vy * this.vy) / (2 * 22) + 8;
       if (pull) climb = 0;
       if (agl > 1000) climb = Math.min(climb, -0.5);                       // ceiling: a kilometre up
+      if (this.barrel) want = Math.min(s.top * 1.15, Math.max(want, this.vf) + 6); // wings tucked in a roll: a burst of speed
       // never far ahead of the map that's loaded
       const look = Math.max(60, this.vf * 5);
       if (!w.isReady(this.x + fx * look, this.z + fz * look)) want = Math.min(want, 14);
-      this.vf += (want - this.vf) * Math.min(1, dt * (this.diving ? 1.6 : 0.7));
+      this.vf += (want - this.vf) * Math.min(1, dt * (this.barrel ? 2.5 : this.diving ? 1.6 : 0.7));
       this.vy += (climb - this.vy) * Math.min(1, dt * (pull ? 6 : this.diving ? 2.5 : 1.3));
       this.heading += this.steer * (this.diving ? 0.5 : 0.95) * dt;
       const wind = ctx.wind || [0, 0];
