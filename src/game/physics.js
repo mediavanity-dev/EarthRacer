@@ -465,7 +465,7 @@ export class VehicleState {
     this.odo = (this.odo || 0) + Math.hypot(this.x - px, this.z - pz);
     this.surface = this.flying ? 'air' : 'offroad'; this.slip = 0;
     this.pitch += ((this.flying ? (this.diving ? -0.9 : -this.vy * 0.05) : 0) - this.pitch) * Math.min(1, dt * 3);
-    this.roll += ((this.flying ? -this.steer * 0.6 : 0) - this.roll) * Math.min(1, dt * 3);
+    this.roll += ((this.flying ? this.steer * 0.6 : 0) - this.roll) * Math.min(1, dt * 3); // banks into the turn: right wing down turning right
     this.rpm += ((this.flying ? 0.2 + t * 0.8 : 0) - this.rpm) * Math.min(1, dt * 6);
     this.limit = s.top; this.limitWhy = this.flying ? (this.diving ? 'diving' : null) : 'flap (gas) to take off';
     this.lastGround = ground;
