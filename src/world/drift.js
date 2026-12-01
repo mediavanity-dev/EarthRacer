@@ -1,6 +1,6 @@
 // Drift tracks (Gamer): now and then a circuit hangs high in the sky over a tile, reached by a car
-// elevator from the ground. It's sized like a real drift course (16 m wide, hairpins and long
-// sweepers, about 600-800 m round) and sits 150 m above the highest ground under it. Up there your
+// elevator from the ground. It's laid out like a real drift course (18 m wide, about 1-2 km round,
+// with hairpins, esses, chicanes and long sweepers) and sits 150 m above the highest ground under it. Up there your
 // tyres never overheat; barriers keep you on, but hit one too hard and you go through it, and it's a
 // long way down. Seeded by the tile (the same for everyone). Drawn as one mesh plus instanced
 // pillars and the elevator, so it costs about what a sky track does.
@@ -8,25 +8,44 @@
 import * as THREE from 'three';
 import { rng, hashStr } from '../geo.js';
 
-export const DRIFT = { W: 16, UP: 150, WALL: 1.1, WALLW: 0.6, LIFT_S: 7 };
+export const DRIFT = { W: 18, UP: 150, WALL: 1.1, WALLW: 0.6, LIFT_S: 7 };
 const STEP = 3, CELL = 24;
 
-/** Plan a drift track for a tile, or null (most tiles don't get one). */
+/** Plan a drift track for a tile, or null (most tiles don't get one). The layout is a ring of corners
+ *  (some pulled in to make esses, some pushed out to make hairpins, now and then a chicane on a long
+ *  straight), each rounded off with a radius that suits how sharp it is: hairpins 15-19 m, medium
+ *  corners 22-38 m, sweepers 45-95 m. Every track has at least one hairpin and at least one corner
+ *  the other way. About 1-2 km round. */
 export function planDrift(chunk) {
   const r = rng(hashStr(`${chunk.key}|drift`));
   if (r() > 0.3) return null;
-  const lim = chunk.half - 230;
-  for (let attempt = 0; attempt < 14; attempt++) {
+  const lim = Math.max(0, chunk.half - 380);
+  for (let attempt = 0; attempt < 40; attempt++) {
     const cx = (r() * 2 - 1) * lim, cz = (r() * 2 - 1) * lim;
-    const R0 = 70 + r() * 25, aspect = 1.25 + r() * 0.45, rot = r() * Math.PI;
-    const harm = [[2, 0.12 + r() * 0.12, r() * 6], [3, 0.06 + r() * 0.1, r() * 6], [4, r() * 0.05, r() * 6]];
-    const raw = [];
-    for (let k = 0; k < 720; k++) {
-      const th = (k / 720) * Math.PI * 2;
-      let rr = R0; for (const [n, a, ph] of harm) rr += R0 * a * Math.sin(n * th + ph);
-      const x = Math.cos(th) * rr * aspect, z = Math.sin(th) * rr;
-      raw.push([cx + x * Math.cos(rot) - z * Math.sin(rot), cz + x * Math.sin(rot) + z * Math.cos(rot)]);
+    const RX = 150 + r() * 100, RZ = RX / (1.15 + r() * 0.55), rot = r() * Math.PI;
+    // the corners
+    const K = 7 + Math.floor(r() * 5), V = [];
+    let pinched = false;
+    for (let k = 0; k < K; k++) {
+      const th = ((k + (r() - 0.5) * 0.5) / K) * Math.PI * 2, roll = r();
+      let f = 0.78 + r() * 0.3;
+      if (roll < 0.28 && !pinched) { f = 0.35 + r() * 0.25; pinched = true; } // pulled in: esses
+      else { pinched = false; if (roll < 0.5) f = 1.12 + r() * 0.25; }         // pushed out: a hairpin
+      const x = Math.cos(th) * RX * f, z = Math.sin(th) * RZ * f;
+      V.push([cx + x * Math.cos(rot) - z * Math.sin(rot), cz + x * Math.sin(rot) + z * Math.cos(rot)]);
     }
+    // now and then a chicane on a long straight
+    for (let k = 0; k < V.length; k++) {
+      const a = V[k], b = V[(k + 1) % V.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < 170 || r() > 0.45) continue;
+      const tx = (b[0] - a[0]) / L, tz = (b[1] - a[1]) / L, off = (r() < 0.5 ? -1 : 1) * (11 + r() * 5);
+      const m1 = L / 2 - 30, m2 = L / 2 + 30;
+      V.splice(k + 1, 0, [a[0] + tx * m1 - tz * off, a[1] + tz * m1 + tx * off], [a[0] + tx * m2 + tz * off, a[1] + tz * m2 - tx * off]);
+      k += 2;
+    }
+    const corners = fillet(V, r);
+    if (!corners || !corners.some((c) => c.hair) || !corners.some((c) => c.s !== corners[0].s)) continue;
+    const raw = corners.path;
     // resample every STEP m
     const pts = [raw[0]];
     let acc = 0;
@@ -38,14 +57,14 @@ export function planDrift(chunk) {
     }
     if (Math.hypot(pts[pts.length - 1][0] - pts[0][0], pts[pts.length - 1][1] - pts[0][1]) < STEP * 0.5) pts.pop();
     const n = pts.length;
-    if (n < 150 || pts.some(([x, z]) => Math.abs(x) > chunk.half - 40 || Math.abs(z) > chunk.half - 40)) continue;
-    // tight enough to drift, never so tight you can't: radius at least 13 m everywhere
+    if (n < 330 || n > 700 || pts.some(([x, z]) => Math.abs(x) > chunk.half - 40 || Math.abs(z) > chunk.half - 40)) continue;
+    // tight enough to drift, never so tight you can't
     let ok = true;
     for (let i = 0; i < n && ok; i++) {
       const a = pts[(i - 3 + n) % n], b = pts[i], c = pts[(i + 3) % n];
       const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(c[0] - b[0], c[1] - b[1]), ca = Math.hypot(a[0] - c[0], a[1] - c[1]);
       const area2 = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
-      if (area2 > 1e-6 && (ab * bc * ca) / (2 * area2) < 13) ok = false;
+      if (area2 > 1e-6 && (ab * bc * ca) / (2 * area2) < MIN_R) ok = false;
     }
     // never close to itself (apart from its neighbours along the loop)
     for (let i = 0; i < n && ok; i += 2) for (let j = i + 12; j < n && ok; j += 2) {
@@ -56,7 +75,7 @@ export function planDrift(chunk) {
     let top = -Infinity;
     for (const [x, z] of pts) top = Math.max(top, chunk.heightAt(x, z));
     const y = top + DRIFT.UP;
-    // start/finish on the straightest stretch; the elevator beside it, on the outside
+    // start/finish on the straightest stretch; the elevator beside it, outside the loop
     let si = 0, best = Infinity;
     for (let i = 0; i < n; i++) {
       let turn = 0;
@@ -69,15 +88,60 @@ export function planDrift(chunk) {
     const P = pts.slice(si).concat(pts.slice(0, si));
     const [sx, sz] = P[0], [nx2, nz2] = P[1], tl = Math.hypot(nx2 - sx, nz2 - sz);
     const tx = (nx2 - sx) / tl, tz = (nz2 - sz) / tl;
-    let ox = -tz, oz = tx; // a side: pick the one away from the middle of the loop
-    if ((sx - cx) * ox + (sz - cz) * oz < 0) { ox = -ox; oz = -oz; }
-    const ex = sx + ox * (DRIFT.W / 2 + 7), ez = sz + oz * (DRIFT.W / 2 + 7);
+    let ox = -tz, oz = tx, ex = sx + ox * (DRIFT.W / 2 + 7), ez = sz + oz * (DRIFT.W / 2 + 7);
+    if (inside(P, ex, ez)) { ox = -ox; oz = -oz; ex = sx + ox * (DRIFT.W / 2 + 7); ez = sz + oz * (DRIFT.W / 2 + 7); }
+    if (inside(P, ex, ez) || P.some(([x, z]) => Math.hypot(x - ex, z - ez) < DRIFT.W / 2 + 6)) continue;
     if (chunk.isWater(ex, ez) || chunk.collide(ex, ez, 5)) continue;
     const d = { pts: P, n, y, cx, cz, lift: { x: ex, z: ez, y: chunk.heightAt(ex, ez), a: Math.atan2(tx, -tz), ox, oz }, key: `${chunk.key}:D` };
     index(d);
     return d;
   }
   return null;
+}
+
+const MIN_R = 14;
+/** Round off each corner of a closed polygon with an arc that suits how sharp it is. Returns the
+ *  corners ({ s: turn side, hair }) with .path (points about 1 m apart), or null if one can't fit. */
+function fillet(V, r) {
+  const n = V.length, C = [];
+  for (let i = 0; i < n; i++) {
+    const a = V[(i - 1 + n) % n], b = V[i], c = V[(i + 1) % n];
+    const l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), l2 = Math.hypot(c[0] - b[0], c[1] - b[1]);
+    if (l1 < 1 || l2 < 1) return null;
+    const d1 = [(b[0] - a[0]) / l1, (b[1] - a[1]) / l1], d2 = [(c[0] - b[0]) / l2, (c[1] - b[1]) / l2];
+    const cr = d1[0] * d2[1] - d1[1] * d2[0], th = Math.atan2(Math.abs(cr), d1[0] * d2[0] + d1[1] * d2[1]);
+    const hair = th > 2.2, rad = hair ? 15 + r() * 4 : th > 1.2 ? 22 + r() * 16 : 45 + r() * 50;
+    C.push({ b, d1, th, s: Math.sign(cr), rad, l1, l2, hair });
+  }
+  // each corner may use up to half of the straight on either side of it
+  for (const k of C) {
+    if (k.th < 0.02) continue;
+    const tan = Math.tan(k.th / 2);
+    k.rad = Math.min(k.rad, (0.5 * Math.min(k.l1, k.l2) - 2) / tan);
+    if (k.rad < (k.hair ? 15 : MIN_R + 0.5)) return null;
+    k.t = k.rad * tan;
+  }
+  const path = [];
+  for (const k of C) {
+    if (k.th < 0.02) { path.push([k.b[0], k.b[1]]); continue; }
+    const T1x = k.b[0] - k.d1[0] * k.t, T1z = k.b[1] - k.d1[1] * k.t;
+    const cx = T1x - k.d1[1] * k.s * k.rad, cz = T1z + k.d1[0] * k.s * k.rad;
+    const a0 = Math.atan2(T1z - cz, T1x - cx), sweep = k.s * k.th, m = Math.max(2, Math.ceil(k.th * k.rad));
+    for (let j = 0; j <= m; j++) { const a = a0 + (sweep * j) / m; path.push([cx + Math.cos(a) * k.rad, cz + Math.sin(a) * k.rad]); }
+  }
+  const out = C.filter((k) => k.th >= 0.02);
+  out.path = path;
+  return out;
+}
+
+/** Is a point inside a closed loop of points? */
+function inside(P, x, z) {
+  let c = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const [xi, zi] = P[i], [xj, zj] = P[j];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
 }
 
 function index(d) {

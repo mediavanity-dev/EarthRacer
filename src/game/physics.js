@@ -75,7 +75,7 @@ export class VehicleState {
 
     // ---------- what's under us ----------
     // the speed cap: a posted limit + 10 mph where the map gives one, else the usual SPEED_CAP
-    const cap = s.noLimit ? s.top : ctx.roadLimit && this.road ? Math.max(SPEED_CAP * 0.5, ctx.roadLimit / 3.6 + 4.47) : SPEED_CAP; // the Speed Demon ignores limits
+    const cap = s.noLimit ? s.top : ctx.roadLimit && this.road ? Math.min(SPEED_CAP, Math.max(11.1, ctx.roadLimit / 3.6 + 4.47)) : SPEED_CAP; // the Speed Demon ignores limits
     let surfGrip = 1, surfTop = s.top, drag = 0.0;
     if (wet) {
       this.surface = 'water'; this.road = null;
@@ -128,7 +128,7 @@ export class VehicleState {
       // over the limit: only the map-loading governor brakes hard; a new, lower speed limit (or the
       // vehicle's own top speed) just means gliding down to it, as if you'd lifted off the gas
       if (vf > top) vf -= Math.min(vf - top, why === 'map loading ahead' || (s.amphibious && (s.waterK ? wet : !wet)) ? // (the duck slows quickly on land, the dog in water)
-         (vf - top) * 1.5 * dt + 2 * dt : (0.6 + (vf - top) * 0.12) * dt);
+         (vf - top) * 1.5 * dt + 2 * dt : (0.45 + (vf - top) * 0.045) * dt);
       if (t === 0 && b === 0) vf -= Math.sign(vf) * Math.min(Math.abs(vf), (0.35 + Math.abs(vf) * 0.012) * dt);
       vf -= vf * drag * dt;
       if (input.handbrake && !wet && !s.flaps) vf -= Math.sign(vf) * Math.min(Math.abs(vf), (this.drifting ? 0.8 : 3) * dt);

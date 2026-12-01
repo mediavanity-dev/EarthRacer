@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-export const SPEED_CAP = 22.2; // m/s = 80 km/h (see TODO.md: raise once loading is smarter)
+export const SPEED_CAP = 44.7; // m/s = 100 mph where no limit is posted (the map-loading governor still slows you if tiles lag)
 
 // top: real top speed (m/s). accel: m/s² at low speed. grip: how quickly sideways slip dies away.
 // fuel: tank (litres), use: litres per km. terrain: where it can go.
@@ -17,7 +17,7 @@ export const VEHICLES = {
   car: {
     name: 'Car', icon: '🚗', top: 50, accel: 3.0, brake: 8.5, grip: 8.5, wheelbase: 2.7, steer: 0.55, radius: 1.6,
     fuel: 50, use: 0.07, terrain: 'land', offroadTop: 9, sound: 'car', camDist: 8, camH: 3.2, mass: 1, tough: 1,
-    about: 'Top speed 180 km/h, within the speed limit plus 10 mph. 50 L tank, about 700 km.',
+    about: 'Top speed 100 mph (160 km/h), or the posted speed limit plus 10 mph. 50 L tank, about 700 km.',
   },
   truck: {
     name: 'Delivery truck', icon: '🚚', top: 25, accel: 1.15, brake: 5.5, grip: 6, wheelbase: 4.6, steer: 0.5, radius: 2.4,
@@ -28,7 +28,7 @@ export const VEHICLES = {
   pickup: {
     name: 'Pickup truck', icon: '🛻', top: 45, accel: 2.6, brake: 7.5, grip: 7.4, wheelbase: 3.2, steer: 0.5, radius: 1.8,
     fuel: 80, use: 0.11, terrain: 'land', offroadK: 0.97, offroadTop: 15, sound: 'car', camDist: 9, camH: 3.6, mass: 1.6, tough: 0.7,
-    about: 'Four-wheel drive: barely slows down off-road. Top speed about 170 km/h.',
+    about: 'Four-wheel drive: barely slows down off-road. Top speed 100 mph (160 km/h).',
     unlock: { what: 'Complete 5 deliveries', key: 'deliveries', n: 5 },
   },
   moto: {

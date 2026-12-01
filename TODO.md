@@ -45,7 +45,7 @@ low-detail side view that doesn't claim to be the exact track.
 - At scale (public launch): an on-demand caching proxy in front of Overpass (building detail) and
   Nominatim, keyed by tile, as OpenWorld's runbook describes.
 
-- Raise the speed cap (90 km/h for now so map tiles can keep up) once loading is smarter:
+- The cap is 100 mph where no limit is posted (raised 2026-12-01); the map-loading governor slows you if tiles lag. Smarter loading would help:
   prefetching along the route, lower-detail tiles for motorways, a wider loaded area.
 - Mountain passes, opening hours for deliveries (via Overpass, as in OpenWorld).
 - More earned vehicles: tuk-tuk (Thailand), snowmobile (snowy areas), road train (outback),
