@@ -427,6 +427,8 @@ export class VehicleState {
       if (t > 0.2) { this.flying = true; this.vy = 5; this.vf = 9; this.y = ground + 0.6; ev.push({ type: 'takeoff' }); }
     } else {
       this.diving = b > 0.2;
+      // a barrel roll: tap the handbrake (the way you're steering, or to the right)
+      if (input.handbrake && !this.hbPrev && !this.barrel) { this.barrel = { t: 0, dir: input.steer < -0.15 ? -1 : 1 }; ev.push({ type: 'barrel', fast: this.vf > 15 }); }
       let want, climb;
       if (this.diving) { want = s.top; climb = -48 * b; }                  // wings folded: down like a stone
       else { want = 12 + t * (s.top - 12); climb = t > 0.05 ? -1.5 + t * 13 : -1.6; } // flap to climb and speed up; glide down slowly
@@ -465,7 +467,11 @@ export class VehicleState {
     this.odo = (this.odo || 0) + Math.hypot(this.x - px, this.z - pz);
     this.surface = this.flying ? 'air' : 'offroad'; this.slip = 0;
     this.pitch += ((this.flying ? (this.diving ? -0.9 : -this.vy * 0.05) : 0) - this.pitch) * Math.min(1, dt * 3);
-    this.roll += ((this.flying ? this.steer * 0.6 : 0) - this.roll) * Math.min(1, dt * 3); // banks into the turn: right wing down turning right
+    this.hbPrev = !!input.handbrake;
+    this.bank = (this.bank || 0) + ((this.flying ? this.steer * 0.6 : 0) - (this.bank || 0)) * Math.min(1, dt * 3); // banks into the turn: right wing down turning right
+    let spin = 0;
+    if (this.barrel) { this.barrel.t += dt; const u = Math.min(1, this.barrel.t / 0.75); spin = this.barrel.dir * Math.PI * 2 * u * u * (3 - 2 * u); if (u >= 1 || !this.flying) { this.barrel = null; spin = 0; } }
+    this.roll = this.bank + spin;
     this.rpm += ((this.flying ? 0.2 + t * 0.8 : 0) - this.rpm) * Math.min(1, dt * 6);
     this.limit = s.top; this.limitWhy = this.flying ? (this.diving ? 'diving' : null) : 'flap (gas) to take off';
     this.lastGround = ground;

@@ -1182,6 +1182,7 @@ function renderTab(tab, body) {
       <tr><td>Autopilot (earned: 200 km of motorway)</td><td><span class="kbd">P</span> · 🤖 on a motorway or major highway; steer or brake to take over</td></tr>
       <tr><td>Skydiving (bail out of a flight)</td><td>arrows / <span class="kbd">W A S D</span> · left stick · drag on a phone</td></tr>
       <tr><td>Duck: flap to fly</td><td>hold the handbrake (<span class="kbd">Space</span> · A)</td></tr>
+      <tr><td>Hawk: barrel roll</td><td>tap the handbrake while flying (<span class="kbd">Space</span> or <span class="kbd">Shift</span> · A · Handbrake on a phone); it rolls the way you're steering</td></tr>
       <tr><td>Street view (photos of where you are)</td><td><span class="kbd">B</span> · 📷; drag to look, arrows to step along the street</td></tr>
       <tr><td>Back on the road</td><td><span class="kbd">R</span> · B</td></tr>
       <tr><td>Menu</td><td><span class="kbd">Esc</span> · Menu button</td></tr>
@@ -1446,7 +1447,7 @@ function summon(kind) {
   toast(`${s.icon} ${s.name} summoned.`);
   if (VEHICLES[kind].terrain === 'water') updateWaves();
   if (kind === 'glider') toast(isTouch ? 'Hold GAS to run down the slope and launch. GAS dives, BRAKE slows, steer to turn. Wind into a slope lifts you.' : 'Hold W to run down the slope and launch. W dives, S slows, A/D turn. Wind into a slope lifts you.', { ms: 8000 });
-  if (kind === 'hawk') toast(isTouch ? 'Hold GAS to flap: up you go, faster and higher. Let go to glide down; hold BRAKE to dive. Land by gliding down without flapping.' : 'Hold W to flap: up you go, faster and higher. Let go to glide down; hold S to dive. Land by gliding down without flapping.', { ms: 8000 });
+  if (kind === 'hawk') toast(isTouch ? 'Hold GAS to flap: up you go, faster and higher. Let go to glide down; hold BRAKE to dive; tap HANDBRAKE for a barrel roll. Land by gliding down without flapping.' : 'Hold W to flap: up you go, faster and higher. Let go to glide down; hold S to dive; tap Space or Shift for a barrel roll. Land by gliding down without flapping.', { ms: 8000 });
   if (kind === 'para') toast(isTouch ? 'Hold GAS to run and take off. GAS climbs, BRAKE sinks, steer to bank. Ease off to land.' : 'Hold W to run and take off. W climbs, S sinks, A/D bank. Ease off to land.', { ms: 8000 });
 }
 function searchAround(x, z, maxR, ok) {
@@ -3140,6 +3141,9 @@ function handleEvent(e) {
       if (d > 6) profile.stats.jumps = (profile.stats.jumps || 0) + 1;
       stylePop(d > 6 ? `Jump ${Math.round(d)} m` : `Airtime ${e.air.toFixed(1)}s`, Math.round(e.air * 150 + d * 8));
     }
+  } else if (e.type === 'barrel') {
+    sound.whoosh();
+    if (e.fast) stylePop('Barrel roll', 40);
   } else if (e.type === 'takeoff') {
     sound.whoosh();
     if (!profile.stats.flights) toast('🪂 Airborne. The wind will push you about.', { ms: 4000 });
