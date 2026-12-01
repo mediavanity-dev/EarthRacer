@@ -32,7 +32,8 @@ import { roadFocus } from './world/materials.js';
 import { Radio } from './data/radio.js';
 import { StreetView } from './ui/streetview.js';
 import { governorStop, buildRamp, makePath, R as PIPE_R, WIDTH as PIPE_W } from './world/turnaround.js';
-import { frameAt, W as SKY_W, cross as cross3, v3n } from './world/skytrack.js';
+import { frameAt, W as SKY_W, cross as cross3, v3n, liftY } from './world/skytrack.js';
+import { GamerPlus, MEDALS } from './game/gamerplus.js';
 import { portalNow, PORTAL_POINTS, PORTAL_COINS } from './game/portals.js';
 import { PortalView, PORTAL_RADIUS } from './world/portal.js';
 import { animateStars, starAvailable, animateGamer, coinAvailable, collected as starsCollected } from './world/stunts.js';
@@ -120,6 +121,7 @@ function radioNext() {
 const traffic = new Traffic(scene);
 // a car you hit: glass and sparks where you met, the harder the more
 traffic.onHit = (c, J, at) => {
+  gp.onTrafficHit(c, J);
   if (J < 2) return;
   const y = (world.groundAt(at.x, at.z) ?? c.y) + 0.6;
   debris.sparks(at.x, y, at.z, -at.nx, -at.nz, J);
@@ -133,10 +135,13 @@ const flashEl = Object.assign(document.createElement('div'), { id: 'flash' }); d
 const live = new LiveData({
   scene, world, toast: (...a) => toast(...a), sidePop: (...a) => sidePop(...a),
   flash: () => { flashEl.classList.remove('on'); void flashEl.offsetWidth; flashEl.classList.add('on'); },
-  onReward: (kind, n, name) => {
+  onReward: (kind, n, name, cam) => {
     if (kind === 'quake') { game.shake = 0.9; input.rumble(0.6, 0.6, 600); return; }
     profile.coins += n; save(); sound.chime();
-    if (kind === 'camera') sidePop(`<b>📸 Under the limit past the speed camera</b><br><span class="dim">+${n} coins</span>`, 'note', 3000);
+    if (kind === 'camera') {
+      sidePop(`<b>📸 ${cam?.perfect ? 'Perfect pass' : 'Under the limit'}: ${cam ? `${cam.kmh} in a ${cam.lim} ${cam.unit} zone` : 'speed camera'}</b><br><span class="dim">+${n} coins${cam && !cam.perfect ? ' · right up to the limit pays more' : ''}</span>`, 'note', 3500);
+      if (cam?.perfect) { profile.stats.camPerfect = (profile.stats.camPerfect || 0) + 1; stylePop('Perfect pass', 120); }
+    }
     else sidePop(`<b>${kind === 'light' ? '🗼 Lighthouse' : '🔭 Viewpoint'}${name ? `: ${esc(name)}` : ''}</b><br><span class="dim">+${n} coins · ${profile.atlas.views.length} reached</span>`, 'postcard', 4500);
   },
 });
@@ -165,6 +170,14 @@ const ctrlMode = profile.settings.controls || (isTouch ? 'slider' : 'slider');
 input.setMode(ctrlMode);
 if (!isTouch) $('#controls').classList.add('touch-off');
 else input.source = 'touch';
+
+// Gamer mode's game layer: tile cards, golden car, getaway van, level crossings, roundabouts, summits,
+// parking boxes, pins, launch ramps, bowls, sky-track medals and ghosts, hot deliveries (game/gamerplus.js)
+const gp = new GamerPlus({
+  scene, world, traffic, trains, sound, input, game, buildModel, collected: starsCollected,
+  toast: (...a) => toast(...a), sidePop: (...a) => sidePop(...a), stylePop: (...a) => stylePop(...a), checkUnlocks: () => checkUnlocks(), breakCombo: () => breakCombo(), debris,
+  fmtTime: (s) => fmtTime(s), fmtDist: (m) => fmtDist(m), taskEl: () => $('#task'),
+});
 
 // ---------- markers: target beacon, checkpoint gates, guide arrow, ghost, shadow ----------
 const beacon = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.5, 160, 16, 1, true), new THREE.MeshBasicMaterial({ color: '#f4c430', transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, fog: false }));
@@ -543,11 +556,11 @@ function honk() {
   // real recordings: an air horn for the truck and pickup, a ship's horn for the boats, a car horn for the rest
   const HORN = { truck: ['horn-truck', 1], pickup: ['horn-truck', 1.12], boat: ['horn-ship', 1.05], jetski: ['horn-ship', 1.5], demon: ['horn', 1.08], moto: ['horn', 1.22], solar: ['horn', 1.3] };
   const [clip, pitch] = HORN[game.v.kind] || ['horn', 1];
-  ({ bike: () => sound.bell(), dog: () => sound.bark(), duck: () => sound.quack(), cart: () => sound.bell(), para: () => sound.bell() }[game.v.kind] || (() => sound.horn(pitch, clip)))();
+  ({ hawk: () => sound.screech(), bike: () => sound.bell(), dog: () => sound.bark(), duck: () => sound.quack(), cart: () => sound.bell(), para: () => sound.bell() }[game.v.kind] || (() => sound.horn(pitch, clip)))();
   input.rumble(0.15, 0.3, 90);
 }
 $('#b-horn').onclick = () => { userGesture(); honk(); };
-const HORN_ICON = { dog: '🐕', duck: '🦆', bike: '🔔', cart: '🔔' };
+const HORN_ICON = { dog: '🐕', duck: '🦆', hawk: '🦅', bike: '🔔', cart: '🔔' };
 
 // ---------- a hidden developer unlock ----------
 // Seven quick taps on the speed while stopped open an unlabelled box; the right phrase unlocks every
@@ -623,6 +636,7 @@ function stylePop(text, pts) {
   const total = Math.round(pts * s.combo);
   s.combo = Math.min(5, s.combo + 0.5); s.comboT = 6;
   profile.stats.style += total;
+  gp.addStyle(total);
   profile.coins += Math.max(1, Math.round(total / 25));
   save();
   const el = $('#style');
@@ -645,6 +659,13 @@ function startRace(race) {
   game.activity = { type: 'race', race, idx: 0, t: null, rec: [], best, ghost: profile.races[race.key]?.ghost || null };
   closePanel();
   toast(`🏁 Drive to the start gate. The clock starts when you pass it.${best ? ` Your best: ${fmtTime(best)}` : ''}`);
+}
+function startRush(job) {
+  if (VEHICLES[game.v.kind].terrain === 'water') { toast('Deliveries need a land vehicle.'); return; }
+  const first = world.toLocal(job.cps[0].lat, job.cps[0].lon), leg = Math.hypot(first.x - game.v.x, first.z - game.v.z);
+  game.activity = { type: 'rush', job, idx: 0, left: Math.round((leg * 1.35) / 13 + 8), t: 0 };
+  closePanel();
+  toast(`🔥 <b>Hot delivery:</b> ${esc(job.cargo)} to <b>${esc(job.to.name)}</b>. The clock only tops up at checkpoints, so take shortcuts!`, { ms: 5500 });
 }
 function endActivity(msg) {
   game.activity = null;
@@ -733,12 +754,43 @@ function tickActivity(dt) {
       g.rotation.set(0, Math.atan2(nq.x - q.x, nq.z - q.z), 0);
     }
     if (ghost && a.t != null) moveGhost(a.t);
+  } else if (a.type === 'rush') {
+    const cps = a.job.cps, cp = cps[a.idx];
+    target = cp;
+    const p = world.toLocal(cp.lat, cp.lon), d = Math.hypot(p.x - v.x, p.z - v.z);
+    a.left -= dt; a.t += dt;
+    if (d < 22) {
+      a.idx++; sound.checkpoint();
+      if (a.idx >= cps.length) {
+        const pay = 80 + Math.round(a.left * 5) + 30 * cps.length;
+        profile.coins += pay; profile.stats.rush = (profile.stats.rush || 0) + 1; save(); sound.chime(); checkUnlocks();
+        stylePop('Hot delivery', 200);
+        endActivity(`🔥 Delivered hot in <b>${fmtTime(a.t)}</b> with ${fmtTime(a.left)} to spare! +${pay} coins`);
+        return;
+      }
+      const n = world.toLocal(cps[a.idx].lat, cps[a.idx].lon), add = Math.round((Math.hypot(n.x - p.x, n.z - p.z) * 1.35) / 13 + 4);
+      a.left += add;
+      sidePop(`<b>🔥 Checkpoint +${add} s</b>`, 'note', 1500);
+    }
+    if (a.left <= 0) { endActivity('🔥 Out of time: the order went cold. Try another from ☰ Things to do.'); return; }
+    task.innerHTML = `<div>🔥 Hot delivery: ${esc(a.job.cargo)} to <b>${esc(a.job.to.name)}</b> · ${Math.min(a.idx + 1, cps.length)}/${cps.length}</div>
+      <div class="big ${a.left < 10 ? 'late' : ''}">${fmtTime(Math.max(0, a.left))}</div>
+      <div class="sub">${fmtDist(d)} to the ${a.idx === cps.length - 1 ? 'door' : 'next checkpoint'} · shortcuts welcome</div><div class="tdir"><i></i></div>`;
+    for (let k = 0; k < 2; k++) {
+      const g = gates[k], c = cps[a.idx + k];
+      g.visible = !!c;
+      if (!c) continue;
+      const q = world.toLocal(c.lat, c.lon), nx = cps[a.idx + k + 1] || cps[a.idx + k - 1];
+      const nq = nx ? world.toLocal(nx.lat, nx.lon) : { x: q.x + 1, z: q.z };
+      g.position.set(q.x, (world.groundAt(q.x, q.z) ?? v.y) + 7, q.z);
+      g.rotation.set(0, Math.atan2(nq.x - q.x, nq.z - q.z), 0);
+    }
   }
   // beacon + arrow
   if (target) {
     const p = world.toLocal(target.lat, target.lon);
-    beacon.visible = a.type === 'job';
-    if (beacon.visible) { beacon.position.set(p.x, (world.groundAt(p.x, p.z) ?? v.y) + 80, p.z); beacon.material.color.set(a.stage === 'pickup' ? '#4ea3ff' : '#f4c430'); }
+    beacon.visible = a.type === 'job' || (a.type === 'rush' && a.idx === a.job.cps.length - 1);
+    if (beacon.visible) { beacon.position.set(p.x, (world.groundAt(p.x, p.z) ?? v.y) + 80, p.z); beacon.material.color.set(a.type === 'rush' ? '#ff5a1f' : a.stage === 'pickup' ? '#4ea3ff' : '#f4c430'); }
     // which way: relative to where you're heading (up = straight ahead)
     const rel = Math.atan2(p.x - v.x, -(p.z - v.z)) - v.heading;
     const dirEl = task.querySelector('.tdir');
@@ -1031,9 +1083,17 @@ function renderTab(tab, body) {
     const oof = svc.querySelector('#oof'); if (oof) oof.onclick = () => { closePanel(); outOfFuel(); };
   } else if (tab === 'jobs') {
     const jobs = ch ? jobsFor(ch, world) : [];
-    body.innerHTML = `<h3>Today's delivery jobs here</h3><p class="note">Pick up from a shop or café nearby and deliver across town against the clock. Everyone in this area gets the same jobs today. New ones tomorrow.${v.kind === 'truck' ? ' <b>Truck bonus: double pay.</b>' : ''}</p><div class="list" id="jl"></div>`;
+    const gamerOn = (profile.settings.mode || 'explorer') === 'gamer';
+    const rush = gamerOn && !game.activity && v.spec.terrain === 'land' ? gp.rushFrom(v, (x, z) => world.toGeo(x, z), (la, lo) => world.toLocal(la, lo)) : null;
+    body.innerHTML = `${gamerOn && ch ? gp.cardHtml(ch) : ''}${gamerOn ? `<h3>🔥 Hot delivery</h3><p class="note">Against the clock, and it only tops up at checkpoints: cut through parks, over ramps, down alleys.</p><div class="list" id="rl">${rush ? '' : `<p class="note">${game.activity ? 'Finish what you\'re doing first.' : 'No named places the right distance away here.'}</p>`}</div>` : ''}<h3>Today's delivery jobs here</h3><p class="note">Pick up from a shop or café nearby and deliver across town against the clock. Everyone in this area gets the same jobs today. New ones tomorrow.${v.kind === 'truck' ? ' <b>Truck bonus: double pay.</b>' : ''}</p><div class="list" id="jl"></div>`;
     const jl = body.querySelector('#jl');
-    if (game.activity) jl.innerHTML = `<div class="item"><div class="ic">⏱️</div><div class="tx"><b>You're already on a ${game.activity.type === 'job' ? 'job' : 'race'}</b></div><button id="cx">Abandon</button></div>`;
+    if (rush) {
+      const d = document.createElement('div'); d.className = 'item';
+      d.innerHTML = `<div class="ic">🔥</div><div class="tx"><b>${esc(rush.cargo[0].toUpperCase() + rush.cargo.slice(1))}</b><small>to ${esc(rush.to.name)} · ${fmtDist(rush.dist)} · ${rush.cps.length} checkpoints</small></div><button>Go</button>`;
+      d.querySelector('button').onclick = () => startRush(rush);
+      body.querySelector('#rl').appendChild(d);
+    }
+    if (game.activity) jl.innerHTML = `<div class="item"><div class="ic">⏱️</div><div class="tx"><b>You're already on a ${game.activity.type === 'job' ? 'job' : game.activity.type === 'rush' ? 'hot delivery' : 'race'}</b></div><button id="cx">Abandon</button></div>`;
     const cx = jl.querySelector('#cx'); if (cx) cx.onclick = () => { endActivity('Abandoned.'); openPanel('jobs'); };
     if (!jobs.length) jl.insertAdjacentHTML('beforeend', '<p class="note">No jobs in this area: there aren\'t enough named shops nearby. Head somewhere busier.</p>');
     for (const j of jobs) {
@@ -1110,6 +1170,7 @@ function renderTab(tab, body) {
   } else if (tab === 'help') {
     body.innerHTML = `<h3>The rules</h3><p class="note">The world is built live from OpenStreetMap. You can only carry on from where you last stopped. To go somewhere new, drive there, take a bus, train, ferry, cruise or plane from a stop (trips take as long as they really would), or use a random placement (${RANDOM_PER_WEEK} a week). Top speed is the posted speed limit plus 10 mph where OpenStreetMap knows it, otherwise ${Math.round(SPEED_CAP * 3.6)} km/h, and never faster than the map can load.</p>
       <h3>Things to do</h3><p class="note">📦 <b>Jobs</b>: deliveries between shops. 🏁 <b>Races</b>: a daily route in each area, with your ghost. 🛣️ <b>Street atlas</b>: every named street you drive. 🌉 <b>Bridges</b>. 📮 <b>Postcards</b>: drive past landmarks. ${flag('UN')} <b>Countries</b>. ✨ <b>Style</b>: near misses, drifts, overtakes, slipstreams and airtime build a combo; crashes break it.</p>
+      <h3>Gamer mode</h3><p class="note">🏆 <b>Tile cards</b>: each map tile lists what's there; do it all to claim the tile. 🎢 <b>Sky tracks</b>: medals, your ghost, a daily twist, gaps, forks, corkscrews and lift bridges; chain them for a multiplier. 🏁 <b>Drift tracks</b>: high in the sky, up a car elevator; a clean lap scores most. 🔥 <b>Hot deliveries</b> against the clock. ⭐ <b>Golden cars</b> to tag and 🚐 <b>getaway vans</b> to stop. 🚆 Beat trains over level crossings, 🔄 lap roundabouts, ⛳ race to summit flags, 🅿️ stop dead in parking boxes, 🎳 bowl, 🎯 land on bullseyes and 🌀 ride the wall of death. 📸 Speed cameras pay most right on the limit.</p>
       <h3>Conditions</h3><p class="note">Weather is live where you are: rain and snow cut grip, fog shortens the view, headwinds slow bikes and boats. Day and night follow the sun where you are. Traffic drives on the correct side for the country. Fuel runs out, so stop at fuel stations.</p>
       <h3>Controls</h3><table class="keys">
       <tr><td>Drive / brake &amp; reverse</td><td><span class="kbd">W</span>/<span class="kbd">S</span> or arrows · RT / LT</td></tr>
@@ -1345,7 +1406,7 @@ function summon(kind) {
     }
     if (!best) { toast('🪁 Launch from a hilltop: get somewhere with a slope at least 25 m high below you.', { ms: 5000 }); return; }
     x = best.x; z = best.z; h = best.dir;
-  } else if (s.terrain === 'air') {
+  } else if (s.terrain === 'air' && !s.hawk) {
     // take off only from a park or open field, with room to run
     const ok = (px, pz) => world.isOpen(px, pz) && [[6, 0], [-6, 0], [0, 6], [0, -6]].every(([dx, dz]) => world.isOpen(px + dx, pz + dz));
     const spot = searchAround(x, z, 300, ok);
@@ -1385,6 +1446,7 @@ function summon(kind) {
   toast(`${s.icon} ${s.name} summoned.`);
   if (VEHICLES[kind].terrain === 'water') updateWaves();
   if (kind === 'glider') toast(isTouch ? 'Hold GAS to run down the slope and launch. GAS dives, BRAKE slows, steer to turn. Wind into a slope lifts you.' : 'Hold W to run down the slope and launch. W dives, S slows, A/D turn. Wind into a slope lifts you.', { ms: 8000 });
+  if (kind === 'hawk') toast(isTouch ? 'Hold GAS to flap: up you go, faster and higher. Let go to glide down; hold BRAKE to dive. Land by gliding down without flapping.' : 'Hold W to flap: up you go, faster and higher. Let go to glide down; hold S to dive. Land by gliding down without flapping.', { ms: 8000 });
   if (kind === 'para') toast(isTouch ? 'Hold GAS to run and take off. GAS climbs, BRAKE sinks, steer to bank. Ease off to land.' : 'Hold W to run and take off. W climbs, S sinks, A/D bank. Ease off to land.', { ms: 8000 });
 }
 function searchAround(x, z, maxR, ok) {
@@ -2334,6 +2396,10 @@ function updateModel(dt, v = game.v, m = game.model, st = game) {
       for (const wg of ud.wings) { wg.g.visible = fly; wg.g.rotation.z = fly ? wg.sx * (v.flapping ? Math.sin(t * 26) * 0.7 : 0.15) : 0; }
     } else m.body.position.y = Math.abs(Math.sin(st.gait)) * 0.06 * amp - (v.wet ? 0.35 : 0); // a swimming dog sits low
   }
+  if (ud.hawkWings) { // the hawk: flaps with the gas, glides with its wings out, folds them back to dive or perch
+    const flap = v.flying && !v.diving ? (v.rpm > 0.3 ? Math.sin(t * 9) * 0.55 * v.rpm : 0.08) : 0;
+    for (const wg of ud.hawkWings) { wg.g.rotation.z = wg.sx * (v.flying ? flap : 0.9); wg.g.rotation.y = wg.sx * (v.diving ? -0.9 : v.flying ? 0 : -1.2); }
+  }
   if (v.kind === 'cart' && Math.abs(v.vf) > 1) m.body.rotation.z = Math.sin(t * 22) * 0.02; // that one wobbly wheel
   // brake lights
   if (m.tailM) m.tailM.color.set(st.braking ? '#ff2a1a' : sky.night > 0.5 ? '#c02020' : '#7a1010');
@@ -2463,7 +2529,11 @@ function checkSkyEntry(v, px = v.x, pz = v.z) {
     if (!tr) continue;
     const F = tr.frames, p0 = F[0].p, pe = F[F.length - 1].p;
     const d0 = Math.hypot(v.x - (ch.ox + p0[0] * ch.sx), v.z - (ch.oz + p0[2])), de = Math.hypot(v.x - (ch.ox + pe[0] * ch.sx), v.z - (ch.oz + pe[2]));
-    if (Math.min(d0, de) < 260 && sp > 3 && !skyHinted.has(ch.key)) { skyHinted.add(ch.key); toast('🎢 A sky track meets this street. Drive onto the orange ramp, from either end.', { ms: 5000 }); }
+    if (Math.min(d0, de) < 260 && sp > 3 && !skyHinted.has(ch.key)) {
+      skyHinted.add(ch.key);
+      const tw = gp.twistText(ch, tr), bf = gp.gp.sky[gp.skyKey(ch, 1)], bb = gp.gp.sky[gp.skyKey(ch, -1)], m = Math.max(bf?.m || 0, bb?.m || 0);
+      toast(`🎢 A sky track meets this street. Drive onto the orange ramp, from either end.${m ? ` Your medal: ${MEDALS[m]}.` : ''}<br>🎲 Today's twist: <b>${tw.text}</b>${tw.done ? ' (done ✓)' : ''}${tr.alt ? '<br>It forks after the loop: keep right for the high line.' : ''}`, { ms: 7000 });
+    }
     if (Math.min(d0, de) > 90) continue;
     // Each end is ridden either way along the street. Wherever the deck is at wheel height (the flat
     // end on the road, or the low part of the ramp), driving along it puts you on it; driving into the
@@ -2484,6 +2554,7 @@ function checkSkyEntry(v, px = v.x, pz = v.z) {
         const dir = fwd > 0 ? 1 : -1, s = Math.max(0.5, Math.min(tr.len - 0.5, f.s + al));
         if ((dir > 0 ? tr.len - s : s) < (dy > 0.3 ? 3 : 25)) return; // driving away off a flat end: just the road
         game.sky = { ch, tr, dir, s, v: sp * Math.abs(fwd), w: Math.max(-SKY_W / 2 + 0.8, Math.min(SKY_W / 2 - 0.8, w * dir)), wv: 0, i, t0: performance.now(), top: sp, q: new THREE.Quaternion(), f: null, from: dir > 0 ? 'start' : 'end' };
+        gp.skyStart(game.sky);
         if (dy > 0.3 || f.s > 25 && f.s < tr.len - 25) sound.whoosh();
         if (!profile.skySeen) { profile.skySeen = true; save(); toast('🎢 On the sky track. Hold the throttle, keep to the middle, and carry speed into the loop.', { ms: 6000 }); }
         return;
@@ -2500,16 +2571,33 @@ function checkSkyEntry(v, px = v.x, pz = v.z) {
   }
 }
 function tickSky(v, dt, inp) {
-  const S = game.sky, ch = S.ch, tr = S.tr, D = S.dir;
+  const S = game.sky;
+  if (S.bowl) { gp.tickBowl(v, dt, inp); return; } // the wall-of-death bowl rides the same way
+  if (S.ch.stunts?.sky !== S.tr) { const nc = gp.live(S.ch), t2 = nc?.stunts?.sky; if (t2 && Math.abs(t2.len - S.tr.len) < 0.5) { S.ch = nc; S.tr = t2; } } // the tile was rebuilt: the same track
+  const ch = S.ch, tr = S.tr, D = S.dir;
   if (ch.stunts?.sky !== tr) { skyFall(v, null); return; } // the tile went (or Gamer mode was switched off)
-  let f = frameAt(tr, S.s, S.i); S.i = f.i;
+  let TR = S.alt ? tr.alt : tr; // on the fork's second line, or the main one
+  let f = frameAt(TR, S.s, S.i); S.i = f.i;
   let T = f.t.map((x) => x * D), N = f.n, R = cross3(T, N); // the way you're going, and your right
-  const top = 30; // about 110 km/h, whatever you drive
+  const top = 30; // about 110 km/h, whatever you drive (boost strips push past it for a while)
   const a = inp.throttle * 11 - inp.brake * 16 - 0.004 * S.v * Math.abs(S.v) - 9.81 * T[1];
-  S.v = Math.max(-25, Math.min(top, S.v + a * dt));
+  S.v = Math.max(-25, S.v + a * dt);
+  if (S.v > top) S.v = Math.max(top, S.v - (S.v > top + 0.5 ? 4 * dt : 0) - Math.max(0, a) * dt);
   S.top = Math.max(S.top, S.v);
+  const s0 = S.s;
+  S.time = (S.time || 0) + dt; // the run time, in game time
   S.s += D * S.v * dt;
-  if (!f.loop) {
+  if (!S.alt) for (const b of tr.boosts || []) if ((s0 - b) * (S.s - b) <= 0 && S.v > 2) { S.v = Math.min(36, S.v + 7); sound.whoosh(); game.shake = 0.2; input.rumble(0.3, 0.6, 150); }
+  // the fork: keep right (your right) where it splits to take the high line
+  if (tr.alt) {
+    const A = tr.alt;
+    if (!S.alt) {
+      const at = D > 0 ? A.s0 : A.s1;
+      if ((s0 - at) * (S.s - at) <= 0 && S.w * D > 0.5) { S.alt = true; S.s = D > 0 ? S.s - A.s0 : A.len - (A.s1 - S.s); S.i = 1; TR = A; }
+    } else if (D > 0 && S.s >= A.len) { S.alt = false; S.s = A.s1 + (S.s - A.len); S.i = A.i1; TR = tr; }
+    else if (D < 0 && S.s <= 0) { S.alt = false; S.s = A.s0 + S.s; S.i = A.i0; TR = tr; }
+  }
+  if (!f.loop && !f.cork) {
     const rh = v3n(-T[2], 0, T[0]), cen = -f.k * D * S.v * S.v; // the bend pushes outwards; the bank (gravity along the tilted deck) pushes in
     const aw = -9.81 * R[1] + cen * (rh[0] * R[0] + rh[2] * R[2]);
     S.wv += (aw + inp.steer * 12 - S.wv * 1.6) * dt;
@@ -2517,10 +2605,15 @@ function tickSky(v, dt, inp) {
   S.w += S.wv * dt;
   if (Math.abs(S.w) > SKY_W / 2 + 0.2) { skyFall(v, '💥 Off the edge.', T, R); return; }
   if (f.loop && N[1] < -0.15 && (S.v * S.v) / tr.loopR < 9.81 * -N[1] * 0.85) { skyFall(v, '💥 Too slow for the loop.', T, R); return; }
-  const ahead = D > 0 ? tr.len - S.s : S.s, behind = D > 0 ? S.s : tr.len - S.s;
-  if (ahead <= 0.3) { skyFinish(v, frameAt(tr, D > 0 ? tr.len : 0, S.i)); return; }
-  if (behind < 0 && S.v < 0) { skyFinish(v, frameAt(tr, D > 0 ? 0 : tr.len, S.i), true); return; } // rolled back off where you joined
-  f = frameAt(tr, S.s, S.i); T = f.t.map((x) => x * D); N = f.n; R = cross3(T, N);
+  if (f.cork && N[1] < -0.1 && S.v < 12) { skyFall(v, '💥 Too slow for the corkscrew.', T, R); return; }
+  if (f.lift && liftY(Date.now()) > 0.6) { skyFall(v, '💥 The lift bridge was up. Time it for when it\'s down.', T, R); return; }
+  if (f.gap && !S.alt) { skyGap(v, T, R); return; }
+  if (!S.alt) {
+    const ahead = D > 0 ? tr.len - S.s : S.s, behind = D > 0 ? S.s : tr.len - S.s;
+    if (ahead <= 0.3) { skyFinish(v, frameAt(tr, D > 0 ? tr.len : 0, S.i)); return; }
+    if (behind < 0 && S.v < 0) { skyFinish(v, frameAt(tr, D > 0 ? 0 : tr.len, S.i), true); return; } // rolled back off where you joined
+  }
+  f = frameAt(TR, S.s, S.i); T = f.t.map((x) => x * D); N = f.n; R = cross3(T, N);
   const pos = [f.p[0] + R[0] * S.w, f.p[1] + R[1] * S.w, f.p[2] + R[2] * S.w];
   v.x = ch.ox + pos[0] * ch.sx; v.y = pos[1]; v.z = ch.oz + pos[2];
   if (!f.loop && Math.hypot(T[0], T[2]) > 0.3) v.heading = Math.atan2(T[0], -T[2]);
@@ -2529,10 +2622,55 @@ function tickSky(v, dt, inp) {
   // in the loop: its centre and axis, so the camera can stay inside it (on the car's side of the deck)
   const lc = f.loop ? [v.x + N[0] * tr.loopR, v.y + N[1] * tr.loopR, v.z + N[2] * tr.loopR] : null;
   S.f = { T, N, R, pos: [v.x, v.y, v.z], lc, loopT: f.loop ? performance.now() : (S.f?.loopT || 0) };
+  gp.skyStep(S, f, dt, inp, v);
+}
+// Off the end of the deck at a gap: free flight (the normal physics) until you land on the far side, or don't.
+function skyGap(v, T, R) {
+  const S = game.sky;
+  game.sky = null; game.skyCool = performance.now() + 3500;
+  v.vx = T[0] * S.v + R[0] * S.wv; v.vz = T[2] * S.v + R[2] * S.wv; v.vy = T[1] * S.v + 0.8;
+  // aim the flight at the same spot across the deck on the far side (the deck may bend under the gap):
+  // whether you make it is down to speed alone
+  const tr = S.tr, far = frameAt(tr, S.dir > 0 ? tr.gap[1] + 4 : tr.gap[0] - 4), fr = cross3(far.t, far.n), w = S.w * S.dir;
+  const tx = S.ch.ox + (far.p[0] + fr[0] * w) * S.ch.sx - v.x, tz = S.ch.oz + far.p[2] + fr[2] * w - v.z, tl = Math.hypot(tx, tz) || 1, hs = Math.hypot(v.vx, v.vz);
+  v.vx = (tx / tl) * hs; v.vz = (tz / tl) * hs;
+  if (Math.hypot(v.vx, v.vz) > 1) v.heading = Math.atan2(v.vx, -v.vz);
+  v.vf = Math.hypot(v.vx, v.vz); v.grounded = false; v.air = 0; v.airH = 0; v.takeoff = { x: v.x, z: v.z }; v.pitch = 0; v.roll = 0;
+  game.skyGap = { S, t: performance.now() };
+  sound.whoosh();
+}
+function checkSkyLand(v, dt) {
+  const G = game.skyGap;
+  G.air = (G.air || 0) + dt;
+  if (G.S.ch.stunts?.sky !== G.S.tr) { const nc = gp.live(G.S.ch), t2 = nc?.stunts?.sky; if (t2 && Math.abs(t2.len - G.S.tr.len) < 0.5) { G.S.ch = nc; G.S.tr = t2; } }
+  const S = G.S, tr = S.tr, ch = S.ch, D = S.dir;
+  if (ch.stunts?.sky !== tr || !tr.gap) { game.skyGap = null; gp.skyEnd(S, false); return; }
+  const lx = (v.x - ch.ox) / ch.sx, lz = v.z - ch.oz, sFar = D > 0 ? tr.gap[1] : tr.gap[0];
+  let lowest = Infinity;
+  for (let k = 0; k <= 22; k++) {
+    const s = sFar + D * (k * 1.5 + 0.5), f = frameAt(tr, s);
+    if (f.gap || f.loop || s < 0 || s > tr.len) continue;
+    lowest = Math.min(lowest, f.p[1]);
+    const dx = lx - f.p[0], dy = v.y - f.p[1], dz = lz - f.p[2], rt = cross3(f.t, f.n);
+    const al = dx * f.t[0] + dy * f.t[1] + dz * f.t[2], w = dx * rt[0] + dy * rt[1] + dz * rt[2], h = dx * f.n[0] + dy * f.n[1] + dz * f.n[2];
+    if (Math.abs(al) < 1 && Math.abs(w) < SKY_W / 2 && h > -2.2 && h < 3.5) {
+      const sp = (v.vx * f.t[0] + v.vy * f.t[1] + v.vz * f.t[2]) * D;
+      game.skyGap = null; game.sky = S;
+      Object.assign(S, { s: s + al, i: f.i, v: Math.max(6, sp), w: w * D, wv: 0, alt: false, time: (S.time || 0) + G.air });
+      sound.burst(0.25, 250, 0.2); game.shake = 0.35;
+      stylePop('Gap jump', 200);
+      return;
+    }
+  }
+  if (v.y < lowest - 4 || G.air > 4.5 || v.grounded) {
+    game.skyGap = null; game.skyCool = performance.now() + 4000; gp.skyEnd(S, false);
+    toast('💥 Short of the far side: carry more speed into the gap. Back to a ramp to try again.', { ms: 4000 }); sound.crash(1.5);
+  }
 }
 function skyFall(v, msg, T, R) {
   const S = game.sky;
   game.sky = null; game.skyCool = performance.now() + 4000;
+  gp.skyEnd(S, false);
   if (T) {
     v.vx = T[0] * S.v + R[0] * S.wv; v.vz = T[2] * S.v + R[2] * S.wv; v.vy = T[1] * S.v + R[1] * S.wv;
     if (Math.hypot(v.vx, v.vz) > 1) v.heading = Math.atan2(v.vx, -v.vz);
@@ -2550,10 +2688,11 @@ function skyFinish(v, f, back = false) {
   const [fx, fz] = v.fwd();
   v.vx = fx * sp; v.vz = fz * sp; v.vy = 0; v.vf = sp; v.pitch = 0; v.roll = 0;
   v.settle(world);
-  if (back || (performance.now() - S.t0) < 4000) return; // rolled off, or only crossed the flat end
-  const secs = (performance.now() - S.t0) / 1000, pay = 120 + Math.round(S.top * 1.5);
+  if (back || (S.time || 0) < 4) { gp.skyEnd(S, false); return; } // rolled off, or only crossed the flat end
+  const secs = S.time, res = gp.skyEnd(S, true, secs, v);
+  const pay = Math.round((120 + Math.round(S.top * 1.5)) * (S.mult || 1));
   profile.coins += pay; profile.stats.skyTracks = (profile.stats.skyTracks || 0) + 1; save(); sound.chime(); checkUnlocks();
-  sidePop(`<b>🏁 Sky track complete${S.dir < 0 ? ', backwards' : ''}</b><br><span class="dim">${secs.toFixed(1)} s · top speed ${Math.round(game.mph ? S.top * 2.237 : S.top * 3.6)} ${game.mph ? 'mph' : 'km/h'} · +${pay} coins</span>`, 'note', 5000);
+  sidePop(`<b>🏁 Sky track complete${S.dir < 0 ? ', backwards' : ''}</b><br><span class="dim">${secs.toFixed(1)} s · top speed ${Math.round(game.mph ? S.top * 2.237 : S.top * 3.6)} ${game.mph ? 'mph' : 'km/h'} · +${pay + res.extra} coins<br>${res.lines.join('<br>')}</span>`, 'note', 7000);
 }
 
 // ---------- the turnaround: a giant quarter-pipe when the map ahead surely can't load in time ----------
@@ -2681,13 +2820,15 @@ function frame(now) {
   if (v.wet && game.waves) ctx.grip *= Math.max(0.6, 1 - game.waves * 0.12);
   let acc = dt, moved = 0;
   const x0 = v.x, z0 = v.z;
-  if (game.turn?.path) { tickTurnaround(v, dt); acc = 0; } // the quarter-pipe has the wheel
+  if (game.elevator) { gp.tickLift(v, dt); acc = 0; } // the drift-track elevator has the wheel
+  else if (game.turn?.path) { tickTurnaround(v, dt); acc = 0; } // the quarter-pipe has the wheel
   else if (game.sky) { let a2 = dt; while (a2 > 1e-4 && game.sky) { const h = Math.min(STEP, a2); a2 -= h; tickSky(v, h, inp); } acc = 0; } // on a sky track: the track has the wheel
   while (acc > 1e-4) {
     const h = Math.min(STEP, acc); acc -= h;
     for (const e of v.step(h, inp, ctx)) handleEvent(e);
   }
-  if (!game.sky) checkSkyEntry(v, x0, z0);
+  if (game.skyGap) checkSkyLand(v, dt);
+  if (!game.sky && !game.skyGap) checkSkyEntry(v, x0, z0);
   moved = Math.hypot(v.x - x0, v.z - z0);
   profile.stats.km += moved / 1000;
   (profile.odo ||= {})[v.kind] = (profile.odo[v.kind] || 0) + moved / 1000; // each vehicle's own odometer (km)
@@ -2733,7 +2874,7 @@ function frame(now) {
   sound.update(v, { rain: env.raining ? 1 : 0 });
   hudFrame();
   mapT += dt;
-  if (mapT > 0.12) { mapT = 0; drawMinimap($('#minimap'), world, v, markers(), { hideFuel: false, hubs: nearestHubs(), mph: game.mph, portal: game.portal?.pos || null, odo: odoText(v) }); }
+  if (mapT > 0.12) { mapT = 0; drawMinimap($('#minimap'), world, v, markers(), { claimed: (profile.settings.mode || 'explorer') === 'gamer' ? gp.claimed() : null, hideFuel: false, hubs: nearestHubs(), mph: game.mph, portal: game.portal?.pos || null, odo: odoText(v) }); }
   saveT += dt;
   if (saveT > 1) {
     saveT = 0;
@@ -2815,10 +2956,11 @@ function tickGamer(dt, chunks) {
         starsCollected.set(o.key, Date.now());
         profile.coins += 1; coinAcc++; coinT = 0.7;
         profile.stats.coinsPicked = (profile.stats.coinsPicked || 0) + 1;
+        gp.addCoin(ch);
         sound.tone([1320 + coinAcc * 40], 0.06, 'square', 0.04);
       }
     }
-    if (v.grounded) for (const o of st.boosts) {
+    if (v.grounded && !v.high) for (const o of st.boosts) {
       if (Math.hypot(o.x - lx, o.z - lz) < 4.5 && !(v.boost > 0.5)) {
         v.boost = 2.5; sound.whoosh(); game.shake = 0.25; input.rumble(0.3, 0.6, 150);
         const k = Math.min(1.6, Math.max(1, 14 / Math.max(1, Math.abs(v.vf)))); // a shove, more from slow
@@ -2827,7 +2969,7 @@ function tickGamer(dt, chunks) {
       }
     }
     const R = v.spec.radius + 0.4;
-    for (const c of st.cones) {
+    for (const c of v.high ? [] : st.cones) {
       if (c.hit || Math.abs(c.x - lx) > R + 1 || Math.abs(c.z - lz) > R + 1) continue;
       const d = Math.hypot(c.x - lx, c.z - lz), sp = Math.hypot(v.vx, v.vz);
       if (d < R && sp > 2) {
@@ -2836,10 +2978,20 @@ function tickGamer(dt, chunks) {
         st.conesMoving = true; coneAcc++; coneT = 0.6;
       }
     }
+    for (const c of v.high ? [] : st.pins || []) { // bowling pins: knocked flying, and they knock each other
+      if (c.hit || Math.abs(c.x - lx) > R + 1 || Math.abs(c.z - lz) > R + 1) continue;
+      const d = Math.hypot(c.x - lx, c.z - lz), sp = Math.hypot(v.vx, v.vz);
+      if (d < R + 0.15 && sp > 2) {
+        const nx = (c.x - lx) / (d || 1), nz = (c.z - lz) / (d || 1);
+        c.hit = 0.001; c.vx = v.vx * 0.9 + nx * 4 + (Math.random() - 0.5) * 2; c.vz = v.vz * 0.9 + nz * 4 + (Math.random() - 0.5) * 2; c.vy = 2 + sp * 0.15; c.ry = Math.random() * 6;
+        st.pinsMoving = true; gp.pinHit(ch); sound.tone([300 + Math.random() * 200], 0.08, 'square', 0.05);
+      }
+    }
   }
+  if (!split) gp.tick(dt, v);
   // street signs: in Gamer mode they go down (with bits of sign flying); in Explorer they wobble
   const spd = Math.hypot(v.vx, v.vz);
-  if (spd > 2 && v.spec.terrain === 'land') for (const p of signs.posts) {
+  if (spd > 2 && v.spec.terrain === 'land' && !v.high) for (const p of signs.posts) {
     if (!p.group.visible || p.down || p.wob) continue;
     const px = p.group.position.x, pz = p.group.position.z;
     if (Math.abs(px - v.x) < 3 && Math.abs(pz - v.z) < 3 && Math.hypot(px - v.x, pz - v.z) < v.spec.radius + 0.35) {
@@ -2931,6 +3083,27 @@ function markers() {
       const p = world.toLocal(c.lat, c.lon);
       out.push({ x: p.x, z: p.z, color: k === a.idx ? '#f4c430' : '#ffffff', label: String(k + 1), size: k === a.idx ? 9 : 6 });
     });
+  } else if (a?.type === 'rush') {
+    a.job.cps.forEach((c, k) => {
+      if (k < a.idx) return;
+      const p = world.toLocal(c.lat, c.lon), last = k === a.job.cps.length - 1;
+      out.push({ x: p.x, z: p.z, color: k === a.idx ? '#ff5a1f' : '#ffffff', label: last ? 'D' : String(k + 1), size: k === a.idx ? 9 : 6 });
+    });
+  }
+  if ((profile.settings.mode || 'explorer') === 'gamer') {
+    for (const c of traffic.cars) if (c.special) out.push({ x: c.x, z: c.z, color: c.special === 'gold' ? '#ffc21a' : '#a020f0', size: 8, label: c.special === 'gold' ? '★' : '$' });
+    for (const ch of world.readyChunks()) {
+      const st = ch.stunts;
+      if (!st || st.mode !== 'gamer') continue;
+      const near = (o, col, lab, size = 6) => { const x = ch.ox + o.x * ch.sx, z = ch.oz + o.z; if (Math.hypot(x - v0.x, z - v0.z) < 700) out.push({ x, z, color: col, size, label: lab }); };
+      if (st.summit) near(st.summit, '#ff2d55', '▲', 7);
+      if (st.drift) near(st.drift.lift, '#00d1c1', 'D', 8);
+      if (st.bowl) near(st.bowl, '#ff7a1a', 'O');
+      for (const o of st.launch || []) near(o, '#e0312b', '◎');
+      for (const o of st.boxes || []) near(o, '#ffd400', 'P');
+      if (st.pinSet) near(st.pinSet, '#f7f5ef', 'i');
+    }
+    if (gp.chain) out.push({ x: gp.chain.x, z: gp.chain.z, color: '#ff4d00', size: 10, label: '→' });
   }
   return out;
 }
@@ -2959,6 +3132,7 @@ function handleEvent(e) {
     if (e.at && e.impact > 3) wallHit(e.at, e.impact);
     if (v.damage >= 100 && !game.wreckWarned) { game.wreckWarned = true; toast('💥 Wrecked. Open ☰ Garage to repair it.', { ms: 5000 }); }
   } else if (e.type === 'land') {
+    gp.onLand(v);
     sound.burst(0.25, 250, 0.2); game.shake = 0.25;
     if (!e.hard) {
       profile.stats.air += e.air;
@@ -3019,7 +3193,7 @@ function tickEngineSmoke(dt) {
 function tickTrees(dt) {
   treeHits.update(dt);
   const v = game.v;
-  if (v.spec.terrain === 'air' || v.wet || !v.grounded) return;
+  if (v.spec.terrain === 'air' || v.wet || !v.grounded || v.high) return;
   const sp = Math.hypot(v.vx, v.vz);
   if (sp < 1.5) return;
   const ch = world.chunkAt(v.x, v.z);
@@ -3085,7 +3259,7 @@ function tickStyle(dt, inp) {
     s.driftT += dt; s.drift += (v.slip + 1) * dt * 14;
     // a drift of a few seconds is free; hold one past 5 s and the tyres overheat and wear (so endless
     // drifting for points costs you)
-    if (s.driftT > 5 && !cheats.noDamage) {
+    if (s.driftT > 5 && !cheats.noDamage && !gp.onDrift()) { // (on a drift track, drift as long as you like)
       v.damage = Math.min(100, v.damage + dt * 4);
       grime(game.model, v.damage);
       if (!game.tyreWarned) { game.tyreWarned = true; toast('🛞 Tyres overheating: long drifts wear them out.', { ms: 3500 }); }
@@ -3096,7 +3270,7 @@ function tickStyle(dt, inp) {
     else if ($('#style .live')) $('#style').innerHTML = ''; // a drift that ended short (or in a crash) leaves no stale score
     s.driftT = 0; s.drift = 0;
   }
-  if (!traffic.density) return;
+  if (!traffic.density || v.high) return;
   const st = traffic.style(v, dt);
   if (st.nearMiss) { profile.stats.nearMiss += st.nearMiss; stylePop('Near miss', 100); input.rumble(0.1, 0.6, 90); }
   if (st.overtakes) profile.stats.overtakes += st.overtakes; // counted, but points are for stunts only
@@ -3105,7 +3279,7 @@ function tickStyle(dt, inp) {
 const ATTRIB = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL), tiles by <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>. Elevation: AWS Terrain Tiles (Mapzen). Weather &amp; waves: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0). Places: Nominatim. Postcards: Wikipedia / Wikimedia Commons (free licences). Street photos: <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> contributors (CC BY-SA 4.0). Aircraft: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL). Earthquakes: <a href="https://earthquake.usgs.gov" target="_blank" rel="noopener">USGS</a>. Sounds (trimmed), via Wikimedia Commons: car horn by 15HPanska_Ruttner_Jan (CC0), truck horn from a city bus by Work With Sounds / Technical Museum of Slovenia (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), ship horn by Tvabutzku1234 (CC0) and dog bark by Amada44 (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>).';
 
 // ---------- boot ----------
-if (DEV) window.__er = { game, world, renderer, scene, camera, traffic, trains, live, skyTrack: { check: (v, px, pz) => checkSkyEntry(v, px, pz), tick: (v, dt, i) => tickSky(v, dt, i) }, sky, profile, input, radio, sound, camCtl, wake, debris, openStreetView, get streetView() { return streetView; }, get turn() { return game.turn; }, startSkydive, toggleAutopilot, frameBudget, cheats, get split() { return split; }, startSplit, stopSplit, dbg: { get coinAcc() { return coinAcc; }, get coinT() { return coinT; }, get coneAcc() { return coneAcc; } } };
+if (DEV) window.__er = { gp, game, world, renderer, scene, camera, traffic, trains, live, skyTrack: { check: (v, px, pz) => checkSkyEntry(v, px, pz), tick: (v, dt, i) => tickSky(v, dt, i) }, sky, profile, input, radio, sound, camCtl, wake, debris, openStreetView, get streetView() { return streetView; }, get turn() { return game.turn; }, startSkydive, toggleAutopilot, frameBudget, cheats, get split() { return split; }, startSplit, stopSplit, dbg: { get coinAcc() { return coinAcc; }, get coinT() { return coinT; }, get coneAcc() { return coneAcc; } } };
 pruneRaces();
 world.stuntMode = profile.settings.mode || 'explorer';
 cheats.noDamage = !!profile.settings.noDamage;

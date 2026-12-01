@@ -27,6 +27,9 @@ const LENGTH = { bike: 1.7, car: 4.3, truck: 9.4, boat: 6, pickup: 5.3, moto: 2.
 // Switched on by the hidden no-damage unlock: knocks still happen (sparks, sounds), but nothing breaks.
 export const cheats = { noDamage: false };
 
+// roughly how tall each vehicle is (m): for decks too low to drive under
+const TALL = { truck: 3.6, pickup: 2, car: 1.5, demon: 1.3, cart: 1.4, bike: 1.8, moto: 1.5, dog: 1.0, duck: 2.6, solar: 1.4 };
+
 export class VehicleState {
   constructor(kind, x, z, heading) {
     this.kind = kind;
@@ -124,7 +127,8 @@ export class VehicleState {
       }
       // over the limit: only the map-loading governor brakes hard; a new, lower speed limit (or the
       // vehicle's own top speed) just means gliding down to it, as if you'd lifted off the gas
-      if (vf > top) vf -= Math.min(vf - top, why === 'map loading ahead' || (s.amphibious && !wet) ? (vf - top) * 1.5 * dt + 2 * dt : (0.6 + (vf - top) * 0.12) * dt);
+      if (vf > top) vf -= Math.min(vf - top, why === 'map loading ahead' || (s.amphibious && (s.waterK ? wet : !wet)) ? // (the duck slows quickly on land, the dog in water)
+         (vf - top) * 1.5 * dt + 2 * dt : (0.6 + (vf - top) * 0.12) * dt);
       if (t === 0 && b === 0) vf -= Math.sign(vf) * Math.min(Math.abs(vf), (0.35 + Math.abs(vf) * 0.012) * dt);
       vf -= vf * drag * dt;
       if (input.handbrake && !wet && !s.flaps) vf -= Math.sign(vf) * Math.min(Math.abs(vf), (this.drifting ? 0.8 : 3) * dt);
@@ -173,6 +177,7 @@ export class VehicleState {
 
     // ---------- move + blockers ----------
     const px = this.x, pz = this.z;
+    this.high = this.y - (w.groundAt(this.x, this.z) ?? this.y) > 30; // (buildings, ramps, traffic and water below can't touch you)
     this.x += this.vx * dt; this.z += this.vz * dt;
     const frontX = this.x + fx * LENGTH[this.kind] * 0.5 * Math.sign(nvf || 1), frontZ = this.z + fz * LENGTH[this.kind] * 0.5 * Math.sign(nvf || 1);
     if (!w.isReady(frontX, frontZ)) { this.x = px; this.z = pz; this.vx *= 0.5; this.vz *= 0.5; ev.push({ type: 'blocked', why: 'map' }); }
@@ -189,8 +194,10 @@ export class VehicleState {
         if (imp > 8) this.hurt(imp * 0.12, ev, 'splash');
       }
     }
+    // raised decks (bridges, boardwalks): the railings keep you on, and a deck too low to pass under is a wall
+    if (!this.high && !wet && s.terrain === 'land') this.decks(w, px, pz, frontX, frontZ, ev);
     // buildings
-    for (const [off, r] of HITBOX[this.kind]) {
+    if (!this.high) for (const [off, r] of HITBOX[this.kind]) {
       const cx = this.x + fx * off, cz = this.z + fz * off;
       const h = w.collide(cx, cz, r);
       if (!h) continue;
@@ -206,7 +213,7 @@ export class VehicleState {
     // a stunt ramp from the back or the side, where it's too tall to climb: it's a wall
     // (but never at its low end: there a fast car, or a ramp on a sloping road, can meet the slope a
     // little above the wheels, and it should ride up, not stop)
-    const rb = w.rampAt ? w.rampAt(this.x, this.z) : null;
+    const rb = w.rampAt && !this.high ? w.rampAt(this.x, this.z) : null;
     if (rb && rb.y > this.y + 0.9 && !(rb.u < this.rampEntry())) {
       const du = (px - rb.ox) * rb.fx + (pz - rb.oz) * rb.fz, dw = (px - rb.ox) * -rb.fz + (pz - rb.oz) * rb.fx; // where we came from, in the ramp's frame
       const n = du > rb.L ? [rb.fx, rb.fz] : dw > rb.W / 2 ? [-rb.fz, rb.fx] : dw < -rb.W / 2 ? [rb.fz, -rb.fx] : [rb.fx, rb.fz];
@@ -218,7 +225,7 @@ export class VehicleState {
       }
     }
     // traffic
-    for (const other of [ctx.traffic, ctx.trains]) {
+    for (const other of this.high ? [] : [ctx.traffic, ctx.trains]) {
       const hit = other?.collide(this, HITBOX[this.kind]);
       if (hit) {
         this.x += hit.px; this.z += hit.pz;
@@ -322,6 +329,7 @@ export class VehicleState {
   stepAir(dt, input, ctx, ev) {
     const s = this.spec, w = ctx.world;
     const ground = w.groundAt(this.x, this.z) ?? this.y;
+    if (s.hawk) return this.stepHawk(dt, input, ctx, ev, ground);
     const t = input.throttle, b = input.brake;
     const glider = !!s.glider; // no engine: run off a hill, then glide (gas dives, brake slows)
     const fuelOk = !glider && this.fuel > 0;
@@ -407,6 +415,90 @@ export class VehicleState {
     return ev;
   }
 
+  // The hawk: up from anywhere with a flap, up to 100 mph and a kilometre high; the brake is a dive.
+  stepHawk(dt, input, ctx, ev, ground) {
+    const s = this.spec, w = ctx.world, t = input.throttle, b = input.brake;
+    this.steer += (input.steer - this.steer) * Math.min(1, dt * (input.analog ? 6 : 3));
+    const [fx, fz] = this.fwd(), px = this.x, pz = this.z;
+    const water = w.isWater(this.x, this.z), agl = this.y - ground;
+    if (!this.flying) {
+      this.vf = 0; this.vx = this.vz = 0; this.vy = 0; this.y = ground; this.diving = false;
+      this.heading += this.steer * 1.4 * dt; // hops round on the spot
+      if (t > 0.2) { this.flying = true; this.vy = 5; this.vf = 9; this.y = ground + 0.6; ev.push({ type: 'takeoff' }); }
+    } else {
+      this.diving = b > 0.2;
+      let want, climb;
+      if (this.diving) { want = s.top; climb = -48 * b; }                  // wings folded: down like a stone
+      else { want = 12 + t * (s.top - 12); climb = t > 0.05 ? -1.5 + t * 13 : -1.6; } // flap to climb and speed up; glide down slowly
+      // pulls out of a dive by itself, starting as high as it needs to at that speed (about 2.2 g)
+      const pull = this.diving && this.vy < 0 && agl < (this.vy * this.vy) / (2 * 22) + 8;
+      if (pull) climb = 0;
+      if (agl > 1000) climb = Math.min(climb, -0.5);                       // ceiling: a kilometre up
+      // never far ahead of the map that's loaded
+      const look = Math.max(60, this.vf * 5);
+      if (!w.isReady(this.x + fx * look, this.z + fz * look)) want = Math.min(want, 14);
+      this.vf += (want - this.vf) * Math.min(1, dt * (this.diving ? 1.6 : 0.7));
+      this.vy += (climb - this.vy) * Math.min(1, dt * (pull ? 6 : this.diving ? 2.5 : 1.3));
+      this.heading += this.steer * (this.diving ? 0.5 : 0.95) * dt;
+      const wind = ctx.wind || [0, 0];
+      this.vx = fx * this.vf + wind[0] * 0.4; this.vz = fz * this.vf - wind[1] * 0.4;
+      this.y = Math.max(this.y + this.vy * dt, ground + (water ? 0.6 : 0));
+      if (this.y <= ground + (water ? 0.65 : 0.05) && this.vy <= 0) {
+        // over water it skims (a hawk won't land on it); on land, not flapping, it lands
+        if (water || this.diving) this.vy = 0; // (skims the water; a dive that reaches the ground just skims it)
+        else if (t < 0.05) {
+          const hard = this.vy < -9;
+          this.y = ground; this.flying = false;
+          ev.push({ type: 'landing', hard, water: false });
+          if (hard) this.hurt((-this.vy - 8) * 3, ev, 'landing');
+          this.vy = 0; this.vf = 0;
+        } else this.vy = Math.max(0, this.vy);
+      }
+    }
+    const sp = Math.hypot(this.vx, this.vz);
+    if (sp > 0.1 && !w.isReady(this.x + (this.vx / sp) * 40, this.z + (this.vz / sp) * 40)) { this.vx = 0; this.vz = 0; ev.push({ type: 'blocked', why: 'map' }); }
+    this.x += this.vx * dt; this.z += this.vz * dt;
+    if (this.y - ground < 25) { // low among the buildings: don't fly through walls
+      const h = w.collide(this.x, this.z, 0.8);
+      if (h && this.y - ground < 14) { this.x = h.x; this.z = h.z; if (this.flying && sp > 8) { this.hurt(4, ev, 'crash'); this.vf *= 0.5; } }
+    }
+    this.odo = (this.odo || 0) + Math.hypot(this.x - px, this.z - pz);
+    this.surface = this.flying ? 'air' : 'offroad'; this.slip = 0;
+    this.pitch += ((this.flying ? (this.diving ? -0.9 : -this.vy * 0.05) : 0) - this.pitch) * Math.min(1, dt * 3);
+    this.roll += ((this.flying ? -this.steer * 0.6 : 0) - this.roll) * Math.min(1, dt * 3);
+    this.rpm += ((this.flying ? 0.2 + t * 0.8 : 0) - this.rpm) * Math.min(1, dt * 6);
+    this.limit = s.top; this.limitWhy = this.flying ? (this.diving ? 'diving' : null) : 'flap (gas) to take off';
+    this.lastGround = ground;
+    return ev;
+  }
+
+  decks(w, px, pz, frontX, frontZ, ev) {
+    const was = this.road, rad = this.spec.radius * 0.6;
+    if (was && (was.road.f & 2)) { // on a bridge deck: keep within its railings where it's raised
+      const r = w.roadAt(this.x, this.z, 8, (q) => q === was.road);
+      if (!r || r.d < -rad || r.y - (w.groundAt(this.x, this.z) ?? r.y) < 1) return;
+      const sg = r.side >= 0 ? 1 : -1, nx = -r.dirZ * sg, nz = r.dirX * sg, back = r.d + rad;
+      this.x -= nx * back; this.z -= nz * back;
+      const vn = this.vx * nx + this.vz * nz;
+      if (vn > 0) {
+        this.vx -= nx * vn * 1.3; this.vz -= nz * vn * 1.3;
+        if (vn > 3) { this.hurt(vn * 0.5, ev, 'wall'); ev[ev.length - 1].at = { x: this.x + nx * rad, z: this.z + nz * rad, nx: -nx, nz: -nz, y: this.y }; }
+      }
+      return;
+    }
+    // a deck ahead, above the wheels but low (a boardwalk on piles over a marsh), or below your roof: you can't get under it
+    const r = w.roadAt(frontX, frontZ, 2, (q) => (q.f & 2) !== 0);
+    if (!r || r.d > 0) return;
+    const above = r.y - this.y, tall = TALL[this.kind] ?? 1.7;
+    // (a low footbridge or boardwalk, on piles, is solid below 4.5 m; a road bridge only if your roof hits it:
+    // its height comes from coarse elevation data, so a real underpass can look low)
+    if (above > 1.6 && (r.road.c >= 8 ? above < Math.max(4.5, tall + 0.6) : above - 0.5 < tall)) {
+      this.x = px; this.z = pz;
+      const [fx, fz] = this.fwd(), vn = this.vx * fx + this.vz * fz;
+      if (vn > 0) { this.vx -= fx * vn * 1.2; this.vz -= fz * vn * 1.2; if (vn > 3) this.hurt(vn * 0.6, ev, 'wall'); }
+    }
+  }
+
   hurt(amount, ev, cause = 'crash') {
     const add = cheats.noDamage ? 0 : amount * 1.1 * (this.spec.tough ?? 1); // tough vehicles shrug off more
     this.damage = Math.min(100, this.damage + add);
@@ -414,12 +506,16 @@ export class VehicleState {
   }
   // Water under a road you can drive over: bridges, and also the culverts and small rivers that pass
   // under ordinary roads (OpenStreetMap rarely tags those roads as bridges).
-  onBridge(w, x, z) { const r = w.roadAt(x, z, 4); return !!(r && r.d < (this.road ? 3 : 1.5)); } // more leeway while you're on a road // d: metres beyond the road edge
+  onBridge(w, x, z) { const r = w.roadAt(x, z, 4); return !!(r && r.d < (this.road ? 3 : 1.5)) || this.railDeck(w, x, z) != null || this.high; }
+  /** A railway bridge deck you're on (or level with): its height, else null. Not one high above you (driving under it). */
+  railDeck(w, x, z) { const y = w.railBridgeAt?.(x, z); return y != null && y < this.y + 1.6 ? y : null; } // more leeway while you're on a road // d: metres beyond the road edge
   rawGround(w, x, z) {
     if (this.wet || this.spec.terrain === 'air') return this.y;
     const r = this.road ? w.roadAt(x, z, 2) : null;
     if (r && r.d < 0.5 && Math.abs(r.y - this.y) < 1.6) return r.y;
-    return w.groundAt(x, z) ?? this.y;
+    const g = w.groundAt(x, z) ?? this.y, rb = this.railDeck(w, x, z), dk = w.deckAt?.(x, z);
+    if (dk && dk.y < this.y + 1.6 && dk.y > g) return dk.y;
+    return rb != null && rb > g ? rb : g;
   }
   groundAt(w) {
     let g;
@@ -429,6 +525,10 @@ export class VehicleState {
     } else {
       g = w.groundAt(this.x, this.z) ?? this.y;
       if (this.road && this.road.y < this.y + 1.6 && this.road.y > g - 1) g = this.road.y;
+      const rb = this.railDeck(w, this.x, this.z);
+      if (rb != null && rb > g) g = rb; // on a railway bridge
+      const dk = w.deckAt?.(this.x, this.z);
+      if (dk && dk.y < this.y + 1.6 && dk.y > g) g = dk.y; // on a drift track in the sky
     }
     // stunt ramps (only from the low end: you can't drive up the back of one)
     const r = w.rampAt ? w.rampAt(this.x, this.z) : null;

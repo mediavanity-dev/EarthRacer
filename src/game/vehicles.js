@@ -32,9 +32,9 @@ export const VEHICLES = {
     unlock: { what: 'Complete 5 deliveries', key: 'deliveries', n: 5 },
   },
   moto: {
-    name: 'Motorcycle', icon: '🏍️', top: 55, accel: 5, brake: 9, grip: 9.5, wheelbase: 1.5, steer: 0.55, radius: 0.7,
-    fuel: 15, use: 0.045, terrain: 'land', offroadK: 0.8, offroadTop: 12, sound: 'moto', camDist: 6, camH: 2.4, mass: 0.3, lean: true, tough: 1.5,
-    about: 'Quick off the line and leans into corners. Top speed about 200 km/h.',
+    name: 'Motorcycle', icon: '🏍️', top: 89.4, accel: 5, brake: 9, grip: 9.5, wheelbase: 1.5, steer: 0.55, radius: 0.7,
+    fuel: 15, use: 0.045, terrain: 'land', offroadK: 0.8, offroadTop: 12, sound: 'moto', camDist: 6, camH: 2.4, mass: 0.3, lean: true, tough: 1.5, noLimit: true,
+    about: 'Quick off the line, leans into corners, and ignores speed limits: up to 200 mph (320 km/h). Only the map loading ahead can hold it back.',
     unlock: { what: 'Land 10 jumps', key: 'jumps', n: 10 },
   },
   dog: {
@@ -85,13 +85,19 @@ export const VEHICLES = {
     about: 'No engine: launch from the top of a hill and glide. Wind blowing up a slope lifts you, so you can stay up along a ridge.',
     unlock: { what: 'Take off 5 times in the paramotor', key: 'flights', n: 5 },
   },
+  hawk: {
+    name: 'Hawk', icon: '🦅', top: 44.7, accel: 6, brake: 4, grip: 6, wheelbase: 1.2, steer: 0.6, radius: 0.9,
+    fuel: 0, use: 0, terrain: 'air', hawk: true, noLimit: true, offroadTop: 44.7, sound: 'hawk', camDist: 8, camH: 2.8, mass: 0.1, feat: true, tough: 1.2,
+    about: 'Flies at up to 100 mph (160 km/h) and climbs a kilometre above the ground. Flap (gas) to climb, let go to glide down, hold the brake to dive like a stone. Takes off from anywhere and screeches on the horn.',
+    unlock: { what: 'Take off 20 times in the paramotor or hang glider', key: 'flights', n: 20 },
+  },
   solar: {
     name: 'Solar buggy', icon: '☀️', top: 9.7, accel: 1.6, brake: 6, grip: 8, wheelbase: 1.9, steer: 0.6, radius: 1.1,
     fuel: 0, use: 0, terrain: 'land', offroadK: 0.8, offroadTop: 8, sound: 'solar', camDist: 6.5, camH: 2.6, mass: 0.4, tough: 1.2, solar: true, always: true,
     about: 'Emergency only: never needs fuel, but 35 km/h at best, and it crawls once the sun is down.',
   },
 };
-export const VEHICLE_ORDER = ['bike', 'car', 'pickup', 'moto', 'demon', 'truck', 'boat', 'jetski', 'para', 'glider', 'solar', 'dog', 'cart', 'duck'];
+export const VEHICLE_ORDER = ['bike', 'car', 'pickup', 'moto', 'demon', 'truck', 'boat', 'jetski', 'para', 'glider', 'solar', 'dog', 'cart', 'duck', 'hawk'];
 
 // How each vehicle compares, 0..1, for the Garage (what you actually get in the game, under the cap).
 export function ratings(k) {
@@ -268,6 +274,23 @@ export function buildModel(kind, color = '#d23a2e') {
     const wings = [];
     for (const sx of [-1, 1]) { const wg = new THREE.Group(); wg.position.set(sx * 1.25, 0.9, 0.2); const f = box(1.3, 0.12, 1.1, yellow, sx * 0.6, 0, 0); wg.add(f); wg.visible = false; body.add(wg); wings.push({ g: wg, sx }); }
     group.userData.wings = wings;
+  } else if (kind === 'hawk') {
+    // a big red-tailed hawk (giant, like the duck, so you can see it): brown back, pale front, a fanned
+    // red tail, hooked yellow beak; the wings are their own groups so they can flap and fold
+    const brown = lam('#6b4a2e'), pale = lam('#e9dcc4'), rust = lam('#b5562a'), beakM = lam('#f2c230'), eye = lam('#111111');
+    const bodyM = new THREE.Mesh(new THREE.SphereGeometry(0.55, 14, 10), brown); bodyM.scale.set(1, 0.85, 2.0); bodyM.position.y = 1.4; body.add(bodyM);
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10), pale); chest.scale.set(0.9, 0.8, 1.5); chest.position.set(0, 1.25, -0.25); body.add(chest);
+    const headM = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), brown); headM.position.set(0, 1.65, -1.15); body.add(headM);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.38, 8).rotateX(-Math.PI / 2 - 0.5), beakM); beak.position.set(0, 1.55, -1.5); body.add(beak);
+    for (const sx of [-0.2, 0.2]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), eye); e.position.set(sx, 1.75, -1.38); body.add(e); }
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.2, 4).rotateX(Math.PI / 2).scale(1, 0.15, 1), rust); tail.position.set(0, 1.4, 1.5); body.add(tail);
+    const wings = [];
+    for (const sx of [-1, 1]) {
+      const wg = new THREE.Group(); wg.position.set(sx * 0.4, 1.5, -0.1);
+      const inner = box(1.5, 0.08, 0.9, brown, sx * 0.75, 0, 0), outer = box(1.3, 0.06, 0.65, brown, sx * 2.1, 0, 0.12), tip = box(0.5, 0.05, 0.45, lam('#3a2a1c'), sx * 2.95, 0, 0.18);
+      wg.add(inner, outer, tip); body.add(wg); wings.push({ g: wg, sx });
+    }
+    group.userData.hawkWings = wings;
   } else if (kind === 'glider') {
     // a delta wing on a frame, the pilot hanging underneath, lying flat
     const wing = new THREE.BufferGeometry();

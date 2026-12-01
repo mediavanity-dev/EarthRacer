@@ -261,6 +261,14 @@ async function build({ x, y, opts }) {
     let ground = Infinity, cx = 0, cy = 0;
     for (const [px, py] of outer) { ground = Math.min(ground, H(px, py)); cx += px; cy += py; }
     cx /= outer.length; cy /= outer.length;
+    // The highest ground under the footprint too (corners, the middle of each wall, and inside, every
+    // ~8 m): heights count from there, so a building on a slope, or over a rise in the ground, is never
+    // part-buried on its uphill side. The walls still reach down below the lowest corner.
+    let high = ground;
+    for (let k = 0; k < outer.length; k++) { const [ax, ay] = outer[k], [bx, by] = outer[(k + 1) % outer.length]; high = Math.max(high, H(ax, ay), H((ax + bx) / 2, (ay + by) / 2)); }
+    { const bb = bbox(outer), st = Math.max(1, 8 / mPerPx);
+      if ((bb.x1 - bb.x0) * (bb.y1 - bb.y0) < 400 * st * st) for (let py = bb.y0 + st / 2; py < bb.y1; py += st) for (let px = bb.x0 + st / 2; px < bb.x1; px += st) if (inside(px, py, outer)) high = Math.max(high, H(px, py)); }
+    const floorY = ground + Math.min(high - ground, 15); // (a cliff-side building doesn't float off into the sky)
     const rr = rng(seed ^ hashStr(`${Math.round(cx)},${Math.round(cy)}`));
     const r = rr();
     const areaM = ringArea(outer) * mPerPx * mPerPx;
@@ -332,8 +340,8 @@ async function build({ x, y, opts }) {
     const pitched = shapeOk && shape !== 'flat' && (PITCHED.has(shape) || (church && !(bd.minHeight > 0)) || (!shape && house && outer.length <= 10 && rr() < style.pitched) || (!shape && ty && HOUSE_T.has(ty) && outer.length <= 12));
     const realRoof = colourOf(det?.rc) || hexRgb(ROOF_MATERIAL[det?.rm]);
     const roofC = realRoof || (pitched ? shade(pal(style.roofs, rr()), 0.95 + r * 0.1) : industrial ? shade(pal(IND_ROOFS, rr()), 0.95 + r * 0.1) : tall ? shade(base, 0.8) : shade([0.62, 0.62, 0.6], 0.9 + r * 0.2));
-    const top = ground + bd.height;
-    const bottom = bd.minHeight > 0 ? ground + bd.minHeight : ground - 1.5;
+    const top = floorY + bd.height;
+    const bottom = bd.minHeight > 0 ? floorY + bd.minHeight : ground - 1.5;
     // local corner points
     const P = outer.map(([px, py]) => [X(px), Z(py)]);
     let rh = 0;
@@ -346,14 +354,14 @@ async function build({ x, y, opts }) {
           : Math.max(1.2, Math.min(church ? 9 : 4, span * (church ? 0.6 : 0.32))));
       rh = Math.min(rh, Math.max(1, bd.height - (bd.minHeight || 0) - 0.5));
     }
-    const wallTop = pitched ? Math.max(ground + 2.6, top - rh) : top;
+    const wallTop = pitched ? Math.max(floorY + 2.6, top - rh) : top;
     const roofTop = wallTop + rh;
     for (const ring of bd.rings) {
       for (let k = 0; k < ring.length; k++) {
         const [p1x, p1y] = ring[k], [p2x, p2y] = ring[(k + 1) % ring.length];
         const x1 = X(p1x), z1 = Z(p1y), x2 = X(p2x), z2 = Z(p2y);
-        tri(x1, bottom, z1, x2, bottom, z2, x2, wallTop, z2, lowC, lowC, wallC, ws, ground);
-        tri(x1, bottom, z1, x2, wallTop, z2, x1, wallTop, z1, lowC, wallC, wallC, ws, ground);
+        tri(x1, bottom, z1, x2, bottom, z2, x2, wallTop, z2, lowC, lowC, wallC, ws, floorY);
+        tri(x1, bottom, z1, x2, wallTop, z2, x1, wallTop, z1, lowC, wallC, wallC, ws, floorY);
       }
     }
     if (!pitched) {
@@ -419,12 +427,12 @@ async function build({ x, y, opts }) {
       if (best > wide * 1.3) {
         const sz = Math.max(3.5, Math.min(9, wide * 0.42)), h2 = sz / 2;
         const tx = ax + ux * (reach - h2 - 0.3), tz = az + uz * (reach - h2 - 0.3);
-        const tTop = Math.max(roofTop + 6, ground + 12 + sz * 1.6), spire = sz * 2.4;
+        const tTop = Math.max(roofTop + 6, floorY + 12 + sz * 1.6), spire = sz * 2.4;
         const cor = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b]) => [tx + (ux * a - uz * b) * h2, tz + (uz * a + ux * b) * h2]);
         for (let k = 0; k < 4; k++) {
           const [x1, z1] = cor[k], [x2, z2] = cor[(k + 1) % 4];
-          tri(x1, bottom, z1, x2, bottom, z2, x2, tTop, z2, lowC, lowC, wallC, 7, ground);
-          tri(x1, bottom, z1, x2, tTop, z2, x1, tTop, z1, lowC, wallC, wallC, 7, ground);
+          tri(x1, bottom, z1, x2, bottom, z2, x2, tTop, z2, lowC, lowC, wallC, 7, floorY);
+          tri(x1, bottom, z1, x2, tTop, z2, x1, tTop, z1, lowC, wallC, wallC, 7, floorY);
           tri(x1, tTop, z1, x2, tTop, z2, tx, tTop + spire, tz, shade(roofC, k % 2 ? 0.8 : 1));
         }
         top2 = tTop + spire;
@@ -503,7 +511,9 @@ async function build({ x, y, opts }) {
         }
         hs = sm;
       }
-      hs = hs.map((h, k) => Math.max(h, H(L[k][0], L[k][1]) + lift - 0.35));
+      // ...but never floating: unless it's a mapped bridge, a road or path stays within half a metre of
+      // the ground (smoothing alone would carry it straight over a dip, with a gap under it)
+      hs = hs.map((h, k) => { const g = H(L[k][0], L[k][1]) + lift; return Math.min(Math.max(h, g - 0.35), g + 0.5); });
     }
     return { L, vtx, hs };
   });
@@ -524,7 +534,7 @@ async function build({ x, y, opts }) {
       if (ln.bridge) { const h0 = hs[0], h1 = hs[hs.length - 1]; hs = hs.map((h, k) => Math.max(h, h0 + ((h1 - h0) * k) / (hs.length - 1))); }
       const p = new Float32Array(L.length * 3);
       L.forEach(([px, py], k) => p.set([X(px), hs[k], Z(py)], k * 3));
-      rails.push({ k: ln.sub || 'rail', s: ln.svc, p });
+      rails.push({ k: ln.sub || 'rail', s: ln.svc, b: ln.bridge ? 1 : 0, p });
     }
     return rails;
   }
@@ -652,6 +662,19 @@ async function build({ x, y, opts }) {
       return { p: [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t], s: side[k - 1], k };
     };
     const total = acc[acc.length - 1];
+    // a raised path (a footbridge, a boardwalk over a marsh) gets railings like a road bridge
+    if (flatPath && rd.bridge) {
+      const ph = Math.max(1, hw);
+      for (let k = 1; k < P.length; k++) {
+        const a = P[k - 1], c = P[k], sa = side[k - 1], sc = side[k];
+        for (const sg of [-1, 1]) {
+          const a0 = off(a, sa, sg * ph), c0 = off(c, sc, sg * ph), n = [sa[0] * sg, 0, sa[1] * sg], up = (q, h) => [q[0], q[1] + h, q[2]];
+          if (sg > 0) { quad(a0, c0, up(c0, 1.1), up(a0, 1.1), RAIL, n); quad(up(a0, -0.6), up(c0, -0.6), c0, a0, shade(RAIL, 0.7), n); }
+          else { quad(c0, a0, up(a0, 1.1), up(c0, 1.1), RAIL, n); quad(up(c0, -0.6), up(a0, -0.6), a0, c0, shade(RAIL, 0.7), n); }
+        }
+      }
+      continue;
+    }
     if (flatPath || rd.unpaved) continue;
 
     // markings: dashed centre line on two-way roads, solid edge lines on big roads
@@ -855,6 +878,7 @@ async function build({ x, y, opts }) {
   // ---------- public transport you can board (bus, train, ferry, plane) ----------
   const stops = (fabric.stops || []).slice(0, 400).map((s) => ({ kind: s.kind, name: s.name, x: X(s.px), z: Z(s.py), lat: latOf(s.py), lon: lonOf(s.px) }));
 
+  const parking = (fabric.parking || []).map(([px, py]) => ({ x: X(px), z: Z(py), y: H(px, py) }));
   const railList = buildRails(), track = buildTrack(railList);
   const payload = {
     key: `${CHUNK_Z}/${x}/${y}`, x, y, bounds: b, latc, lonc, areaName: fabric.areaName,
@@ -864,7 +888,7 @@ async function build({ x, y, opts }) {
     buildings, roadMesh, fp: { pts: new Float32Array(fpPts), idx: new Uint32Array(fpIdx) },
     lamps: new Float32Array(props.lamp), posts: new Float32Array(props.post),
     trees: packTrees(blobs), cones: packTrees(cones),
-    roads, streets, pois, stops, labels, uses,
+    roads, streets, pois, stops, labels, uses, parking,
   };
   const transfer = [grid.buffer, xs.buffer, zs.buffer, mask.buffer, tPos.buffer, tUv.buffer, texture, payload.fp.pts.buffer, payload.fp.idx.buffer, payload.lamps.buffer, payload.posts.buffer];
   if (buildings) transfer.push(buildings.pos.buffer, buildings.nrm.buffer, buildings.col.buffer, buildings.win.buffer);

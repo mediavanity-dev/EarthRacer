@@ -177,7 +177,7 @@ export async function loadBaseTile(z, x, y) {
   return vt ? normalizeTile(vt) : emptyFabric();
 }
 
-function emptyFabric() { return { extent: 4096, buildings: [], areas: [], lines: [], roads: [], pois: [], biz: [], stops: [], places: [], streets: [], walk: [], waterNames: [], waterways: [], areaName: null }; }
+function emptyFabric() { return { extent: 4096, buildings: [], areas: [], lines: [], roads: [], pois: [], biz: [], stops: [], parking: [], places: [], streets: [], walk: [], waterNames: [], waterways: [], areaName: null }; }
 
 export function normalizeTile(vt) {
   const out = emptyFabric();
@@ -292,6 +292,11 @@ export function normalizeTile(vt) {
           const g = f.loadGeometry()[0]?.[0];
           if (g && g.x >= -64 && g.y >= -64 && g.x < E + 64 && g.y < E + 64) out.biz.push(g.x, g.y, civ ? 2 : 1);
         }
+      }
+      // car parks (Gamer mode puts parking boxes and bowling pins in some)
+      if (p.class === 'parking' && (!p.subclass || p.subclass === 'parking') && out.parking.length < 80) {
+        const g = f.loadGeometry()[0]?.[0];
+        if (g && g.x >= 0 && g.y >= 0 && g.x < E && g.y < E) out.parking.push([g.x, g.y]);
       }
       const kind = KIND[p.class];
       if (!kind || (!p.name && kind !== 'fuel') || SKIP_SUB.has(p.subclass)) continue;

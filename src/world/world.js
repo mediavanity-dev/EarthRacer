@@ -8,7 +8,7 @@ import { LocalFrame, chunkIndex, chunkKey, haversine, offsetGeo } from '../geo.j
 import { makeChunk } from './chunk.js';
 import { seasonAt } from './season.js';
 import { regionOf } from './region.js';
-import { addStunts, rampAt } from './stunts.js';
+import { addStunts, rampAt, deckAt } from './stunts.js';
 export const STUNT_MODES = ['explorer', 'gamer'];
 
 const REBASE_M = 1500;
@@ -263,6 +263,9 @@ export class World {
   streetAt(x, z) { const c = this.chunkAt(x, z); return c ? c.streetAt((x - c.ox) / c.sx, z - c.oz) : null; }
   streetInfoAt(x, z) { const c = this.chunkAt(x, z); return c ? c.streetInfoAt((x - c.ox) / c.sx, z - c.oz) : null; }
   /** Nearest road; positions in the result are converted to scene coordinates. */
+  /** A drift-track deck under a scene point: { y, lat, ... } or null. */
+  deckAt(x, z) { const c = this.chunkAt(x, z); return c?.stunts ? deckAt(c.stunts, (x - c.ox) / c.sx, z - c.oz) : null; }
+  railBridgeAt(x, z) { const c = this.chunkAt(x, z); return c ? c.railBridgeAt((x - c.ox) / c.sx, z - c.oz) : null; }
   roadAt(x, z, maxD = 30, filter = null) {
     const c = this.chunkAt(x, z);
     if (!c) return null;

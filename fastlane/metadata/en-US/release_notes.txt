@@ -1,10 +1,19 @@
-Better
-• Sky tracks can be ridden from either end, and you can join them from any lane, at an angle, or by rolling onto the low part of a ramp. Their raised sides are solid now.
-• The camera stays inside the loop-the-loop, so the track never hides your car.
-• Jump ramps face the way the traffic goes: along one-way streets, and in their own lane on two-way roads.
-• Trees no longer reach over roads. Street trees are trimmed to fit or stand a little further back from the kerb.
+New in Gamer mode
+• Tile cards: every map area lists what there is to do there. Do it all to claim the area, and it shows gold on your minimap.
+• Drift tracks: now and then a circuit hangs 150 m up in the sky. Ride the car elevator up, drift as much as you like, and lap it without touching a barrier for the top score. Hit a barrier too hard and you go through it.
+• Sky tracks have gaps to jump, forks, corkscrews and lift bridges. Win bronze, silver or gold, race your own ghost, try each track's daily twist, and chain tracks together for a multiplier.
+• Hot deliveries against a clock that only tops up at checkpoints.
+• Tag the golden car in the traffic, and stop the getaway van before it escapes.
+• Beat trains over level crossings, set lap records on real roundabouts, race to the summit flag on the highest road around, stop dead in parking boxes, bowl a strike, land on the bullseye off the launch ramp, and ride the wall of death.
+• Speed cameras pay most when you pass right on the limit.
+• 15 new feats.
 
-Fixed
-• The horn, bark and air horns always play their real recordings again, including straight after a call, Siri or locking the phone.
-• Strips of phantom road and railway could appear along the edges of map areas, sometimes under trees and buildings.
-• On sloping streets, the flat ends of sky tracks now sit on the road.
+New vehicles and changes
+• The hawk: up to 100 mph, a kilometre high, and a dive like a stone.
+• The motorcycle now ignores speed limits, up to 200 mph.
+• The dog swims slowly once it's in the water.
+
+Better
+• Buildings on slopes are never half buried.
+• Roads and paths follow the ground instead of floating over dips. Raised boardwalks and footbridges have railings, and you can't drive under a low one.
+• You can drive over railway bridges.

@@ -10,33 +10,16 @@
 import * as THREE from 'three';
 import { rng, hashStr } from '../geo.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { planSkyTrack, skyTrackMeshes } from './skytrack.js';
+import { planSkyTrack, skyTrackMeshes, frameAt, liftY } from './skytrack.js';
+import { wedge } from './wedge.js';
+import { addExtras, animateExtras } from './extras.js';
+import { planDrift, driftMeshes, driftAt } from './drift.js';
 
 const RAMP = { L: 10, W: 4.6, H: 3.0 }, KICK = { L: 9, W: 5.5, H: 2.2 };
 const STAR_RESPAWN = 10 * 60 * 1000;
 export const collected = new Map(); // star key -> time collected (this session)
 
-// A wedge rising towards local -z (the way vehicles face), striped along the slope.
-function wedge({ L, W, H }, a, b) {
-  const pos = [], col = [];
-  const ca = new THREE.Color(a), cb = new THREE.Color(b);
-  const tri = (p, q, r, c) => { pos.push(...p, ...q, ...r); for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b); };
-  const at = (u, side) => [side * W / 2, H * u, -L * u]; // point on the slope
-  const N = 6;
-  for (let i = 0; i < N; i++) {
-    const u0 = i / N, u1 = (i + 1) / N, c = i % 2 ? cb : ca;
-    tri(at(u0, -1), at(u0, 1), at(u1, 1), c); tri(at(u0, -1), at(u1, 1), at(u1, -1), c);
-  }
-  const g0 = (side, u) => [side * W / 2, 0, -L * u];
-  const dark = new THREE.Color('#3b3f45');
-  tri(g0(-1, 1), at(1, -1), at(1, 1), dark); tri(g0(-1, 1), at(1, 1), g0(1, 1), dark); // back face
-  for (const sd of [-1, 1]) tri(g0(sd, 0), g0(sd, 1), at(1, sd), dark);                  // sides
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.computeVertexNormals();
-  return geo;
-}
+
 
 const geos = {
   ramp: wedge(RAMP, '#f4c430', '#22262b'),
@@ -179,6 +162,21 @@ export function addStunts(chunk, mode = 'explorer', side = 'right') {
       }
     }
     for (const c of st.cones) { c.x0 = c.x; c.z0 = c.z; c.y0 = c.y; }
+    // launch ramp, bowl, parking boxes, bowling pins, summit flag (see extras.js)
+    try { addExtras(chunk, st, { r, rand, open, far, lineOk, fw }); } catch (e) { console.warn('extras', e); }
+    // now and then, a drift track high in the sky, with its elevator (see drift.js)
+    try { const d = planDrift(chunk); if (d) st.drift = d; } catch (e) { console.warn('drift track', e); }
+    // a sky track (if a road here suits one), with its coins on the deck
+    try {
+      const tr = planSkyTrack(chunk);
+      if (tr) {
+        st.sky = tr;
+        tr.coins.forEach((c, i) => {
+          const f = frameAt(c.alt ? tr.alt : tr, c.s), rt = [f.t[1] * f.n[2] - f.t[2] * f.n[1], f.t[2] * f.n[0] - f.t[0] * f.n[2], f.t[0] * f.n[1] - f.t[1] * f.n[0]];
+          st.coins.push({ x: f.p[0] + rt[0] * c.w + f.n[0] * 1.1, y: f.p[1] + rt[1] * c.w + f.n[1] * 1.1, z: f.p[2] + rt[2] * c.w + f.n[2] * 1.1, key: `${chunk.key}:k${i}`, sky: true });
+        });
+      }
+    } catch (e) { console.warn('sky track', e); }
   }
 
   // ---- meshes ----
@@ -203,15 +201,17 @@ export function addStunts(chunk, mode = 'explorer', side = 'right') {
   st.coinMesh = inst(geos.coin, mats.coin, st.coins, at);
   inst(geos.boost, mats.boost, st.boosts, yaw);
   st.coneMesh = inst(geos.cone, mats.cone, st.cones, at);
-  // Gamer: a sky track (if a road here suits one)
-  if (G) {
-    try {
-      const tr = planSkyTrack(chunk);
-      if (tr) { st.sky = tr; for (const m of skyTrackMeshes(chunk, tr)) { chunk.group.add(m); st.meshes.push(m); } }
-    } catch (e) { console.warn('sky track', e); }
+  if (st.drift) {
+    try { for (const m of driftMeshes(chunk, st.drift)) { chunk.group.add(m); st.meshes.push(m); if (m.userData.platform) st.driftPlat = m; } } catch (e) { console.warn('drift track', e); st.drift = null; }
+  }
+  if (st.sky) {
+    try { for (const m of skyTrackMeshes(chunk, st.sky)) { chunk.group.add(m); st.meshes.push(m); if (m.userData.lift) st.skyLift = m; } } catch (e) { console.warn('sky track', e); st.sky = null; }
   }
   chunk.stunts = st;
 }
+
+/** The drift track under a tile-local point (see drift.js driftAt), or null. */
+export function deckAt(st, x, z) { return st?.drift ? driftAt(st.drift, x, z) : null; }
 
 export function removeStunts(chunk) {
   const st = chunk.stunts;
@@ -222,7 +222,7 @@ export function removeStunts(chunk) {
 
 /** Height of a ramp or kicker under a tile-local point: { y, slope, fx, fz } or null. */
 export function rampAt(st, x, z) {
-  for (const list of [st.ramps, st.kicks]) {
+  for (const list of [st.ramps, st.kicks, st.launch || []]) {
     for (const o of list) {
       const dx = x - o.x, dz = z - o.z;
       if (dx * dx + dz * dz > (o.L + 4) ** 2) continue;
@@ -243,6 +243,8 @@ export function animateGamer(chunks, t, dt, groundAt) {
   for (const ch of chunks) {
     const st = ch.stunts;
     if (!st) continue;
+    if (st.skyLift) st.skyLift.position.y = liftY(now);
+    animateExtras(ch, dt, groundAt);
     if (st.coinMesh) {
       st.coins.forEach((o, i) => {
         const got = collected.get(o.key), hidden = got && now - got < COIN_RESPAWN;

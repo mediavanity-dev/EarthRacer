@@ -40,7 +40,8 @@ export class Traffic {
     this.render();
   }
 
-  spawn(player, world) {
+  /** opts.special: 'gold' (a golden car to tag) or 'van' (a getaway van: fast, and it shakes off hits). Returns the car or null. */
+  spawn(player, world, opts = {}) {
     const chunks = world.readyChunks();
     for (let tries = 0; tries < 12; tries++) {
       const ch = chunks[Math.floor(Math.random() * chunks.length)];
@@ -57,10 +58,12 @@ export class Traffic {
       const dir = rd.f & 4 ? 1 : Math.random() < 0.5 ? 1 : -1;
       const car = { chunk: ch, ri, i: dir > 0 ? i : i + 1, dir, t: 0, speed: 0, x, z, y: 0, h: 0, pitch: 0,
         color: Math.floor(Math.random() * TRAFFIC_COLORS.length), cruise: 0.85 + Math.random() * 0.25, stun: 0, missCool: 0 };
+      if (opts.special) { car.special = opts.special; if (opts.special === 'van') car.cruise = 1.45; }
       car.speed = CLASS_SPEED[rd.c] * car.cruise * 0.8;
       this.place(car);
+      if (this.cars.length >= MAX) this.cars.shift();
       this.cars.push(car);
-      return;
+      return car;
     }
   }
 
@@ -98,7 +101,7 @@ export class Traffic {
       const dx = ox - c.x, dz = oz - c.z, along = dx * fx + dz * fz, lat = Math.abs(dx * -fz + dz * fx);
       if (along > 2 && along < 30 && lat < 2.4) target = Math.min(target, Math.max(0, ov) * 0.95 + Math.max(0, along - 8) * 0.4);
     };
-    ahead(player.x, player.z, player.vx * fx + player.vz * fz);
+    if (c.special !== 'van') ahead(player.x, player.z, player.vx * fx + player.vz * fz); // (the van doesn't wait for you)
     for (const o of this.cars) if (o !== c) ahead(o.x, o.z, o.speed);
     if (c.stun > 0) { c.stun -= dt; target = 0; }
     c.speed += Math.max(-7 * dt, Math.min(2.2 * dt, target - c.speed));
@@ -134,9 +137,21 @@ export class Traffic {
         if (vn < 0) { f.vx -= h.nx * vn * 1.4; f.vz -= h.nz * vn * 1.4; c.dmg = Math.min(100, c.dmg + -vn * 2); }
       }
       if (sp < 0.15 && Math.abs(f.spin) < 0.05) { c.free = null; c.parked = true; }
+      else if (c.special === 'van' && sp < 2.5) this.resume(c, world); // the getaway van shakes it off and drives on
     }
     c.y = world.groundAt(c.x, c.z) ?? c.y;
     c.speed = 0;
+  }
+
+  /** Back onto the nearest road, driving on (the getaway van after a knock). */
+  resume(c, world) {
+    const ch = world.chunkAt(c.x, c.z), lx = ch && (c.x - ch.ox) / ch.sx, lz = ch && c.z - ch.oz;
+    const r = ch?.roadAt(lx, lz, 15, (q) => q.c <= 5);
+    if (!r) return;
+    const fx = Math.sin(c.h), fz = -Math.cos(c.h);
+    const dir = r.road.f & 4 ? 1 : (r.dirX * fx + r.dirZ * fz >= 0 ? 1 : -1);
+    Object.assign(c, { chunk: ch, ri: r.ri, dir, i: dir > 0 ? r.seg - 1 : r.seg, t: dir > 0 ? r.t : 1 - r.t, free: null, parked: false, speed: 5, stun: 0 });
+    this.place(c);
   }
 
   // reached the end of a segment: continue, turn at a junction, cross into the next tile, or turn round
@@ -195,7 +210,9 @@ export class Traffic {
       q.setFromEuler(e);
       m4.compose(v.set(c.x, c.y, c.z), q, one);
       this.mesh.setMatrixAt(k, m4);
-      col.set(TRAFFIC_COLORS[c.color]);
+      if (c.special === 'gold') col.set('#ffc21a').multiplyScalar(1.05 + Math.sin(performance.now() / 180) * 0.25); // it glints
+      else if (c.special === 'van') col.set('#a020f0');
+      else col.set(TRAFFIC_COLORS[c.color]);
       if (c.dmg) col.multiplyScalar(1 - Math.min(0.45, c.dmg / 160)); // battered paint
       this.mesh.setColorAt(k, col);
       k++;

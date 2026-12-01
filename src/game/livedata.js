@@ -146,7 +146,10 @@ export class LiveData {
         if (!lim) continue;
         const kmh = sp * 3.6, show = (k) => Math.round(mph ? k / 1.609 : k);
         if (kmh > lim + 3) { this.flash(); this.toast(`📸 Flash! ${show(kmh)} in a ${show(lim)} ${mph ? 'mph' : 'km/h'} zone.`, { ms: 3500 }); }
-        else this.onReward?.('camera', 15);
+        else { // under the limit: the closer to it (without going over), the more it pays
+          const k = kmh / lim, n = k >= 0.93 ? 60 : k >= 0.8 ? 30 : 15;
+          this.onReward?.('camera', n, null, { kmh: show(kmh), lim: show(lim), unit: mph ? 'mph' : 'km/h', perfect: k >= 0.93 });
+        }
       } else if (s.kind !== 'cam' && !hidden && pathD(s) < (s.kind === 'light' ? 70 : 35) && !(profile.atlas.views ||= []).includes(s.id)) {
         profile.atlas.views.push(s.id);
         if (profile.atlas.views.length > 3000) profile.atlas.views.shift();

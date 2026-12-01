@@ -33,6 +33,8 @@ export function count(key, profile) {
     case 'flights': return s.flights || 0;
     case 'views': return (at.views || []).length;
     case 'skyTracks': return s.skyTracks || 0;
+    case 'tilesClaimed': case 'skyGold': case 'trainDodges': case 'rush': case 'summits': case 'vans': case 'goldCars':
+    case 'strikes': case 'bullseyes': case 'bowlLaps': case 'parks': case 'rbtLaps': case 'camPerfect': case 'driftClean': return s[key] || 0;
     default: return 0;
   }
 }
@@ -56,6 +58,22 @@ export const BADGES = [
   { id: 'views10', icon: '🔭', name: 'Scenic route', what: 'Reach 10 viewpoints or lighthouses', key: 'views', n: 10, reward: 100 },
   { id: 'sky1', icon: '🎢', name: 'Loop the loop', what: 'Finish a sky track', key: 'skyTracks', n: 1, reward: 100 },
   { id: 'sky10', icon: '🎢', name: 'Track star', what: 'Finish 10 sky tracks', key: 'skyTracks', n: 10, reward: 500 },
+  // ---- Gamer mode ----
+  { id: 'tile1', icon: '🏆', name: 'Staked a claim', what: 'Claim a tile (finish its tile card)', key: 'tilesClaimed', n: 1, reward: 200 },
+  { id: 'tile10', icon: '🗺️', name: 'Land baron', what: 'Claim 10 tiles', key: 'tilesClaimed', n: 10, reward: 1500 },
+  { id: 'skygold', icon: '🥇', name: 'Gold standard', what: 'Win gold on a sky track', key: 'skyGold', n: 1, reward: 150 },
+  { id: 'train5', icon: '🚆', name: 'Level-crossing daredevil', what: 'Beat 5 trains over a level crossing', key: 'trainDodges', n: 5, reward: 300 },
+  { id: 'rush10', icon: '🔥', name: 'Still hot', what: 'Finish 10 hot deliveries', key: 'rush', n: 10, reward: 500 },
+  { id: 'hill5', icon: '⛳', name: 'King of the hills', what: 'Win 5 summit races', key: 'summits', n: 5, reward: 300 },
+  { id: 'van1', icon: '🚐', name: 'Citizen\'s arrest', what: 'Stop a getaway van', key: 'vans', n: 1, reward: 200 },
+  { id: 'gold5', icon: '⭐', name: 'Gold rush', what: 'Tag 5 golden cars', key: 'goldCars', n: 5, reward: 300 },
+  { id: 'strike', icon: '🎳', name: 'Strike!', what: 'Knock down all ten pins at once', key: 'strikes', n: 1, reward: 150 },
+  { id: 'bull', icon: '🎯', name: 'Bullseye', what: 'Land a launch-ramp jump in the bullseye', key: 'bullseyes', n: 1, reward: 150 },
+  { id: 'bowl25', icon: '🌀', name: 'Wall of death', what: 'Ride 25 laps of a bowl', key: 'bowlLaps', n: 25, reward: 300 },
+  { id: 'park5', icon: '🅿️', name: 'Handbrake parker', what: 'Stop dead in 5 parking boxes', key: 'parks', n: 5, reward: 200 },
+  { id: 'rbt20', icon: '🔄', name: 'Round and round', what: 'Lap roundabouts 20 times', key: 'rbtLaps', n: 20, reward: 200 },
+  { id: 'drift1', icon: '🏁', name: 'Clean sheet', what: 'Lap a drift track without touching a barrier', key: 'driftClean', n: 1, reward: 300 },
+  { id: 'cam10', icon: '📸', name: 'Right on the limit', what: '10 perfect passes of speed cameras', key: 'camPerfect', n: 10, reward: 200 },
   { id: 'rich', icon: '💰', name: 'Loaded', what: 'Have 5,000 coins', key: 'coins', n: 5000 },
   // ---- the long game: for people who keep coming back (coins, and paint jobs for the biggest) ----
   { id: 'h1', icon: '⏱️', name: 'Getting the hang of it', what: 'Drive for 1 hour', key: 'hours', n: 1, reward: 50 },

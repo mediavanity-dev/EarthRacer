@@ -18,6 +18,7 @@ function fresh() {
     jobs: {},               // jobKey -> done (today's jobs)
     random: { uses: [], active: null, history: [] },
     settings: { controls: null, cam: 0, mute: false, traffic: 1, invertTilt: false, mode: 'explorer' },
+    gp: { tiles: {}, sky: {}, rbt: {}, hill: {}, twist: {} }, // Gamer mode: tile cards, sky-track bests, roundabout records, summits, daily twists
   };
 }
 

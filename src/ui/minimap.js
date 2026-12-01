@@ -32,7 +32,7 @@ function tileImage(ch) {
   return ch.mapImg;
 }
 
-export function drawMinimap(canvas, world, player, markers = [], { hideFuel = false, hubs = [], mph = false, portal = null, odo = null } = {}) {
+export function drawMinimap(canvas, world, player, markers = [], { hideFuel = false, hubs = [], mph = false, portal = null, odo = null, claimed = null } = {}) {
   const g = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height, R = W / 2;
   const s = R / RADIUS_M;
@@ -48,6 +48,12 @@ export function drawMinimap(canvas, world, player, markers = [], { hideFuel = fa
     if (Math.abs(dx) > ch.half + RADIUS_M * 1.5 || Math.abs(dz) > ch.half + RADIUS_M * 1.5) continue;
     const im = tileImage(ch);
     g.drawImage(im.canvas, dx + im.x0 * ch.sx, dz + im.x0, im.span * ch.sx, im.span);
+  }
+  // claimed tiles (Gamer): a gold wash and border
+  for (const c of claimed || []) {
+    g.fillStyle = 'rgba(255, 196, 0, 0.16)'; g.strokeStyle = 'rgba(255, 196, 0, 0.8)'; g.lineWidth = 3 / s;
+    g.fillRect(c.x - c.half * c.sx - player.x, c.z - c.half - player.z, 2 * c.half * c.sx, 2 * c.half);
+    g.strokeRect(c.x - c.half * c.sx - player.x, c.z - c.half - player.z, 2 * c.half * c.sx, 2 * c.half);
   }
   // markers in world coords
   for (const m of markers) {

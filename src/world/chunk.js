@@ -138,7 +138,7 @@ export function makeChunk(p, { anisotropy = 4 } = {}) {
 
   const chunk = {
     key: p.key, x: p.x, y: p.y, bounds: p.bounds, latc: p.latc, lonc: p.lonc, areaName: p.areaName,
-    group, roads: p.roads, rails: p.rails || [], streets: p.streets, pois: p.pois, stops: p.stops || [], labels: p.labels || [], lamps, half,
+    group, roads: p.roads, rails: p.rails || [], streets: p.streets, pois: p.pois, stops: p.stops || [], parking: p.parking || [], labels: p.labels || [], lamps, half,
     junctionAt(x, z) { return nodes.get(vkey(x, z)) || null; },
     /** All junctions of drivable roads: [[{ r, i }, ...], ...] */
     junctions() { return [...nodes.values()]; },
@@ -340,6 +340,19 @@ export function makeChunk(p, { anisotropy = 4 } = {}) {
         }
       }
       return (this._nj = out);
+    },
+    /** Height of a railway bridge deck under (x, z) (within the track bed), or null: you can drive over those too. */
+    railBridgeAt(x, z) {
+      if (!this._rb) {
+        this._rb = [];
+        for (const r of p.rails || []) if (r.b) for (let k = 3; k < r.p.length; k += 3) this._rb.push([r.p[k - 3], r.p[k - 2], r.p[k - 1], r.p[k], r.p[k + 1], r.p[k + 2]]);
+      }
+      for (const [ax, ay, az, bx, by, bz] of this._rb) {
+        if (x < Math.min(ax, bx) - 3 || x > Math.max(ax, bx) + 3 || z < Math.min(az, bz) - 3 || z > Math.max(az, bz) + 3) continue;
+        const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / L2));
+        if (Math.hypot(x - ax - dx * t, z - az - dz * t) < 2.6) return ay + (by - ay) * t + 0.35;
+      }
+      return null;
     },
     streetNames() { return [...new Set(p.streets.map((s) => s.name).filter(Boolean))]; },
     dispose() {
