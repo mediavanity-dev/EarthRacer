@@ -74,12 +74,16 @@ export class VehicleState {
     const wet = (this.wet = s.terrain === 'water' && !s.amphibious ? true : !!s.amphibious && w.isWater(this.x, this.z) && !this.onBridge(w, this.x, this.z) && !(this.y > (w.groundAt(this.x, this.z) ?? this.y) + 1.5));
 
     // ---------- what's under us ----------
-    // the speed cap: a posted limit + 10 mph where the map gives one, else the usual SPEED_CAP
-    const cap = s.noLimit ? s.top : ctx.roadLimit && this.road ? Math.min(SPEED_CAP, Math.max(11.1, ctx.roadLimit / 3.6 + 4.47)) : SPEED_CAP; // the Speed Demon ignores limits
+    // on a drift track's deck: no limits and no road below counts, so every vehicle can reach its top speed
+    const dk = !wet && w.deckAt ? w.deckAt(this.x, this.z) : null, onDeck = !!dk && Math.abs(dk.y - this.y) < 2.5;
+    // the speed cap: a posted limit + 20 mph where the map gives one (never past 100 mph), else the usual SPEED_CAP
+    const cap = s.noLimit || onDeck ? s.top : ctx.roadLimit && this.road ? Math.min(SPEED_CAP, Math.max(11.1, ctx.roadLimit / 3.6 + 8.94)) : SPEED_CAP; // the Speed Demon ignores limits
     let surfGrip = 1, surfTop = s.top, drag = 0.0;
     if (wet) {
       this.surface = 'water'; this.road = null;
       if (s.waterK) surfTop = s.top * s.waterK; // the dog paddles
+    } else if (onDeck) {
+      this.surface = 'road'; this.road = null; // (not the street 150 m below)
     } else {
       const rd = w.roadAt(this.x, this.z, 6);
       const on = rd && rd.d < 0.4 && (!this.grounded || rd.y < this.y + 1.6) ? rd : null;
@@ -94,13 +98,13 @@ export class VehicleState {
       } else {
         this.surface = 'offroad'; surfGrip = 0.65; surfTop = Math.min(s.top, cap) * (s.offroadK ?? 0.86); drag = 0.06;
       }
-      if (s.landK) surfTop *= s.landK; // the duck waddles
+      if (s.landK && !onDeck) surfTop *= s.landK; // the duck waddles
     }
     // wind: a headwind slows bikes and boats noticeably; cars barely notice
     const windAlong = ctx.wind ? ctx.wind[0] * fx + ctx.wind[1] * -fz : 0; // + = tailwind
     const windK = this.kind === 'bike' ? 0.3 : wet ? 0.15 : 0.02;
     let top = Math.min(surfTop + windAlong * windK, cap);
-    let why = top < cap - 0.5 ? (this.surface === 'offroad' ? 'off-road' : this.surface === 'unpaved' ? 'gravel' : null) : s.noLimit ? 'top speed' : cap !== SPEED_CAP ? 'speed limit +10 mph' : 'speed cap';
+    let why = top < cap - 0.5 ? (this.surface === 'offroad' ? 'off-road' : this.surface === 'unpaved' ? 'gravel' : null) : s.noLimit || onDeck ? 'top speed' : cap !== SPEED_CAP ? 'speed limit +20 mph' : 'speed cap';
     if (top >= s.top - 0.1 && s.top < cap) why = 'top speed';
     if (ctx.loadLimit < top) { top = ctx.loadLimit; why = 'map loading ahead'; }
     if (this.damage >= 100) { top = Math.min(top, 4); why = 'wrecked: summon a fresh one'; }
@@ -114,6 +118,9 @@ export class VehicleState {
 
     // ---------- forward ----------
     const grip = s.grip * surfGrip * (ctx.grip ?? 1);
+    this.onDeck = onDeck;
+    // a downhill drift run: gravity pulls you down the slope, so you can coast all the way without the gas
+    if (onDeck && dk.grade && this.grounded) vf -= G * dk.grade * (fx * dk.tx + fz * dk.tz) * dt;
     const t = input.throttle, b = input.brake;
     if (this.grounded || wet) {
       if ((t > 0 || this.boost > 0) && vf > -0.5) {
@@ -123,7 +130,7 @@ export class VehicleState {
       if (t > 0 && vf <= -0.5) vf = Math.min(0, vf + s.brake * t * dt);
       if (b > 0) {
         if (vf > 0.3) vf = Math.max(0, vf - s.brake * b * Math.min(1, 0.5 + surfGrip * 0.5) * dt);
-        else vf = Math.max(-Math.min(5, top * 0.3), vf - s.accel * 0.6 * b * dt);
+        else vf = Math.max(-Math.min(15, top * 0.35), vf - s.accel * 1.0 * b * dt); // reverse: up to about 55 km/h
       }
       // over the limit: only the map-loading governor brakes hard; a new, lower speed limit (or the
       // vehicle's own top speed) just means gliding down to it, as if you'd lifted off the gas
@@ -177,7 +184,7 @@ export class VehicleState {
 
     // ---------- move + blockers ----------
     const px = this.x, pz = this.z;
-    this.high = this.y - (w.groundAt(this.x, this.z) ?? this.y) > 30; // (buildings, ramps, traffic and water below can't touch you)
+    this.high = this.onDeck || this.y - (w.groundAt(this.x, this.z) ?? this.y) > 30; // (and a drift track's deck, even its low end) (buildings, ramps, traffic and water below can't touch you)
     this.x += this.vx * dt; this.z += this.vz * dt;
     const frontX = this.x + fx * LENGTH[this.kind] * 0.5 * Math.sign(nvf || 1), frontZ = this.z + fz * LENGTH[this.kind] * 0.5 * Math.sign(nvf || 1);
     if (!w.isReady(frontX, frontZ)) { this.x = px; this.z = pz; this.vx *= 0.5; this.vz *= 0.5; ev.push({ type: 'blocked', why: 'map' }); }

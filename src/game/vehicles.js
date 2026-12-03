@@ -1,5 +1,6 @@
 // Vehicles: real-world performance (top speeds, acceleration, fuel) and their low-poly models.
-// Every vehicle is also held to the road's speed limit + 10 mph, or SPEED_CAP where it isn't known.
+// Every vehicle is also held to the road's speed limit + 20 mph, or SPEED_CAP where it isn't known (2026-12-03: every
+// land and water vehicle tops out at 100 mph at least; the motorcycle and Speed Demon ignore limits).
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -10,19 +11,19 @@ export const SPEED_CAP = 44.7; // m/s = 100 mph where no limit is posted (the ma
 // fuel: tank (litres), use: litres per km. terrain: where it can go.
 export const VEHICLES = {
   bike: {
-    name: 'Bicycle', icon: '🚲', top: 11, accel: 1.5, brake: 5, grip: 11, wheelbase: 1.05, steer: 0.6, radius: 0.6,
+    name: 'Bicycle', icon: '🚲', top: 44.7, accel: 2.6, brake: 5, grip: 11, wheelbase: 1.05, steer: 0.6, radius: 0.6,
     fuel: 0, use: 0, terrain: 'land', offroadTop: 6, sound: 'bike', camDist: 5.5, camH: 2.2, mass: 0.1, tough: 1.6,
-    about: 'About 25-40 km/h. Quiet and nimble, and it can use paths.',
+    about: 'Up to 100 mph (160 km/h) if your legs hold out. Quiet and nimble, and it can use paths.',
   },
   car: {
     name: 'Car', icon: '🚗', top: 50, accel: 3.0, brake: 8.5, grip: 8.5, wheelbase: 2.7, steer: 0.55, radius: 1.6,
     fuel: 50, use: 0.07, terrain: 'land', offroadTop: 9, sound: 'car', camDist: 8, camH: 3.2, mass: 1, tough: 1,
-    about: 'Top speed 100 mph (160 km/h), or the posted speed limit plus 10 mph. 50 L tank, about 700 km.',
+    about: 'Top speed 100 mph (160 km/h), or the posted speed limit plus 20 mph. 50 L tank, about 700 km.',
   },
   truck: {
-    name: 'Delivery truck', icon: '🚚', top: 25, accel: 1.15, brake: 5.5, grip: 6, wheelbase: 4.6, steer: 0.5, radius: 2.4,
+    name: 'Delivery truck', icon: '🚚', top: 44.7, accel: 1.8, brake: 5.5, grip: 6, wheelbase: 4.6, steer: 0.5, radius: 2.4,
     fuel: 300, use: 0.3, terrain: 'land', offroadTop: 6, sound: 'truck', camDist: 13, camH: 5, mass: 4, tough: 0.45,
-    about: 'Limited to 90 km/h, like most trucks. Slow to get going, very hard to damage. Deliveries pay double.',
+    about: 'Top speed 100 mph (160 km/h). Slow to get going, very hard to damage. Deliveries pay double.',
     unlock: { what: 'Complete 3 deliveries', key: 'deliveries', n: 3 },
   },
   pickup: {
@@ -38,21 +39,21 @@ export const VEHICLES = {
     unlock: { what: 'Land 10 jumps', key: 'jumps', n: 10 },
   },
   dog: {
-    name: 'Dog', icon: '🐕', top: 25, accel: 4, brake: 10, grip: 10, wheelbase: 1.3, steer: 0.55, radius: 0.6,
-    fuel: 0, use: 0, terrain: 'land', amphibious: true, waterK: 0.14, offroadK: 1, offroadTop: 25, sound: 'dog', camDist: 5, camH: 2, mass: 0.2, feat: true, tough: 0.9,
-    about: 'Runs as fast as a car, swims slowly and barks on the horn. Never needs fuel.',
+    name: 'Dog', icon: '🐕', top: 44.7, accel: 4, brake: 10, grip: 10, wheelbase: 1.3, steer: 0.55, radius: 0.6,
+    fuel: 0, use: 0, terrain: 'land', amphibious: true, waterK: 0.08, offroadK: 1, offroadTop: 25, sound: 'dog', camDist: 5, camH: 2, mass: 0.2, feat: true, tough: 0.9,
+    about: 'Runs at up to 100 mph, swims slowly and barks on the horn. Never needs fuel.',
     unlock: { what: 'Drive 1,000 miles (1,609 km)', key: 'km', n: 1609 },
   },
   cart: {
-    name: 'Shopping cart', icon: '🛒', top: 18, accel: 2.6, brake: 6, grip: 7, wheelbase: 1, steer: 0.6, radius: 0.6,
+    name: 'Shopping cart', icon: '🛒', top: 44.7, accel: 2.6, brake: 6, grip: 7, wheelbase: 1, steer: 0.6, radius: 0.6,
     fuel: 0, use: 0, terrain: 'land', offroadK: 0.7, offroadTop: 10, sound: 'cart', camDist: 5, camH: 2, mass: 0.2, feat: true, tough: 1.3,
-    about: 'One wheel pulls to the side, and it rattles.',
+    about: 'Up to 100 mph. One wheel pulls to the side, and it rattles.',
     unlock: { what: 'Grab 50 stunt stars', key: 'stars', n: 50 },
   },
   duck: {
-    name: 'Rubber duck', icon: '🦆', top: 34, accel: 5.5, brake: 4, grip: 3.2, wheelbase: 2, steer: 0.7, radius: 1.2,
-    fuel: 0, use: 0, terrain: 'water', amphibious: true, landK: 0.32, flaps: true, noLimit: true, offroadTop: 11, sound: 'duck', camDist: 7.5, camH: 3, mass: 0.5, feat: true, tough: 0.4,
-    about: 'A giant rubber duck: about 120 km/h on water, waddles about on land, flaps to fly short hops (hold the handbrake) and quacks on the horn.',
+    name: 'Rubber duck', icon: '🦆', top: 44.7, accel: 5.5, brake: 4, grip: 3.2, wheelbase: 2, steer: 0.7, radius: 1.2,
+    fuel: 0, use: 0, terrain: 'water', amphibious: true, landK: 0.25, flaps: true, noLimit: true, offroadTop: 11, sound: 'duck', camDist: 7.5, camH: 3, mass: 0.5, feat: true, tough: 0.4,
+    about: 'A giant rubber duck: up to 100 mph (160 km/h) on water, waddles about on land, flaps to fly short hops (hold the handbrake) and quacks on the horn.',
     unlock: { what: 'Steer through 20 buoy gates', key: 'gates', n: 20 },
   },
   para: {
@@ -62,9 +63,9 @@ export const VEHICLES = {
     unlock: { what: 'Finish a daily race', key: 'races', n: 1 },
   },
   boat: {
-    name: 'Speedboat', icon: '🚤', top: 20, accel: 2.2, brake: 2.5, grip: 2.2, wheelbase: 4, steer: 0.5, radius: 2,
+    name: 'Speedboat', icon: '🚤', top: 44.7, accel: 3, brake: 2.5, grip: 2.2, wheelbase: 4, steer: 0.5, radius: 2,
     fuel: 150, use: 0.5, terrain: 'water', offroadTop: 0, sound: 'boat', camDist: 10, camH: 4, mass: 1.5, tough: 0.8,
-    about: 'Top speed about 70 km/h. Water only. Summon it at a shore.',
+    about: 'Top speed 100 mph (160 km/h). Water only. Summon it at a shore.',
     unlock: { what: 'Reach the water\'s edge (river, lake or sea)', key: 'shore', n: 1 },
   },
   demon: {
@@ -74,9 +75,9 @@ export const VEHICLES = {
     unlock: { what: 'Drive 300 km', key: 'km', n: 300 },
   },
   jetski: {
-    name: 'Jet ski', icon: '🌊', top: 18, accel: 3.6, brake: 3, grip: 3.4, wheelbase: 2.2, steer: 0.75, radius: 1.0,
+    name: 'Jet ski', icon: '🌊', top: 44.7, accel: 3.6, brake: 3, grip: 3.4, wheelbase: 2.2, steer: 0.75, radius: 1.0,
     fuel: 60, use: 0.35, terrain: 'water', offroadTop: 0, sound: 'jetski', camDist: 7, camH: 2.8, mass: 0.4, tough: 1.4,
-    about: 'Quick and nimble on the water, about 65 km/h, and it flies off kickers. Small tank, and it doesn\'t take knocks well.',
+    about: 'Quick and nimble on the water, up to 100 mph, and it flies off kickers. Small tank, and it doesn\'t take knocks well.',
     unlock: { what: 'Steer through 8 buoy gates', key: 'gates', n: 8 },
   },
   glider: {
@@ -92,9 +93,9 @@ export const VEHICLES = {
     unlock: { what: 'Take off 20 times in the paramotor or hang glider', key: 'flights', n: 20 },
   },
   solar: {
-    name: 'Solar buggy', icon: '☀️', top: 9.7, accel: 1.6, brake: 6, grip: 8, wheelbase: 1.9, steer: 0.6, radius: 1.1,
+    name: 'Solar buggy', icon: '☀️', top: 44.7, accel: 2.4, brake: 6, grip: 8, wheelbase: 1.9, steer: 0.6, radius: 1.1,
     fuel: 0, use: 0, terrain: 'land', offroadK: 0.8, offroadTop: 8, sound: 'solar', camDist: 6.5, camH: 2.6, mass: 0.4, tough: 1.2, solar: true, always: true,
-    about: 'Emergency only: never needs fuel, but 35 km/h at best, and it crawls once the sun is down.',
+    about: 'Emergency only: never needs fuel, up to 100 mph in sunshine, but it crawls once the sun is down.',
   },
 };
 export const VEHICLE_ORDER = ['bike', 'car', 'pickup', 'moto', 'demon', 'truck', 'boat', 'jetski', 'para', 'glider', 'solar', 'dog', 'cart', 'duck', 'hawk'];

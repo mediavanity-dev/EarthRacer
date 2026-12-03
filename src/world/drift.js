@@ -1,6 +1,8 @@
 // Drift tracks (Gamer): now and then a circuit hangs high in the sky over a tile, reached by a car
 // elevator from the ground. It's laid out like a real drift course (18 m wide, about 1-2 km round,
-// with hairpins, esses, chicanes and long sweepers) and sits 150 m above the highest ground under it. Up there your
+// with hairpins, esses, chicanes and long sweepers) and sits 150 m above the highest ground under it.
+// Half of them (2026-12-03) are a run instead of a lap: from the top of the elevator the deck slopes steadily
+// all the way down to the ground, so you can coast and drift down without touching the gas. Up there your
 // tyres never overheat; barriers keep you on, but hit one too hard and you go through it, and it's a
 // long way down. Seeded by the tile (the same for everyone). Drawn as one mesh plus instanced
 // pillars and the elevator, so it costs about what a sky track does.
@@ -92,11 +94,29 @@ export function planDrift(chunk) {
     if (inside(P, ex, ez)) { ox = -ox; oz = -oz; ex = sx + ox * (DRIFT.W / 2 + 7); ez = sz + oz * (DRIFT.W / 2 + 7); }
     if (inside(P, ex, ez) || P.some(([x, z]) => Math.hypot(x - ex, z - ez) < DRIFT.W / 2 + 6)) continue;
     if (chunk.isWater(ex, ez) || chunk.collide(ex, ez, 5)) continue;
-    const d = { pts: P, n, y, cx, cz, lift: { x: ex, z: ez, y: chunk.heightAt(ex, ez), a: Math.atan2(tx, -tz), ox, oz }, key: `${chunk.key}:D` };
+    const lift = { x: ex, z: ez, y: chunk.heightAt(ex, ez), a: Math.atan2(tx, -tz), ox, oz }, key = `${chunk.key}:D`;
+    // half of them run downhill all the way to the ground (where the ground and what's on it allow)
+    const run = r() < 0.5 ? descent(chunk, P, y) : null;
+    const d = run ? { pts: run.pts, n: run.pts.length, ys: run.ys, open: true, y, cx, cz, lift, key } : { pts: P, n, y, cx, cz, lift, key };
     index(d);
     return d;
   }
   return null;
+}
+
+/** A downhill run along most of the loop (it stops short of the start, so the two ends never meet): the deck
+ *  drops at a steady rate from the top to the ground at its end. Null if the ground rises into it, or if its
+ *  low end would run through buildings or over water. */
+function descent(chunk, P, y0) {
+  const m = Math.floor(P.length * 0.9), pts = P.slice(0, m), ys = [];
+  const gEnd = chunk.heightAt(pts[m - 1][0], pts[m - 1][1]);
+  for (let i = 0; i < m; i++) {
+    const [x, z] = pts[i], y = y0 + ((gEnd - y0) * i) / (m - 1), g = chunk.heightAt(x, z);
+    if (i < m - 4 && g > y - 0.4) return null;
+    if (y - g < 14 && (chunk.isWater(x, z) || chunk.collide(x, z, DRIFT.W / 2 + 1))) return null;
+    ys.push(y);
+  }
+  return { pts, ys };
 }
 
 const MIN_R = 14;
@@ -147,7 +167,7 @@ function inside(P, x, z) {
 function index(d) {
   d.cells = new Map();
   const n = d.n;
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < (d.open ? n - 1 : n); i++) {
     const [ax, az] = d.pts[i], [bx, bz] = d.pts[(i + 1) % n], pad = DRIFT.W / 2 + 4;
     for (let x = Math.floor((Math.min(ax, bx) - pad) / CELL); x <= Math.floor((Math.max(ax, bx) + pad) / CELL); x++) {
       for (let z = Math.floor((Math.min(az, bz) - pad) / CELL); z <= Math.floor((Math.max(az, bz) + pad) / CELL); z++) {
@@ -168,11 +188,14 @@ export function driftAt(d, x, z) {
     const px = ax + dx * t, pz = az + dz * t, dist = Math.hypot(x - px, z - pz);
     if (!best || dist < best.dist) {
       const L = Math.sqrt(L2), side = (x - px) * (-dz / L) + (z - pz) * (dx / L);
-      best = { dist, i, t, lat: side, nx: (x - px) / (dist || 1), nz: (z - pz) / (dist || 1), tx: dx / L, tz: dz / L };
+      best = { dist, i, t, L, lat: side, nx: (x - px) / (dist || 1), nz: (z - pz) / (dist || 1), tx: dx / L, tz: dz / L };
     }
   }
   if (!best || best.dist > DRIFT.W / 2 + DRIFT.WALLW) return null;
-  best.y = d.y;
+  if (d.ys) { // a downhill run: the height along it, and how steeply it drops (rise per metre along tx, tz)
+    const a = d.ys[best.i], b = d.ys[best.i + 1] ?? a;
+    best.y = a + (b - a) * best.t; best.grade = (b - a) / (best.L || 1);
+  } else { best.y = d.y; best.grade = 0; }
   return best;
 }
 
@@ -191,9 +214,14 @@ export function driftMeshes(chunk, d) {
   const asphalt = lin('#3b3f45'), asphalt2 = lin('#363a40'), red = lin('#d62b2b'), white = lin('#f2f2f2'), under = lin('#55595f'), wallC = lin('#e8e6e0'), wallR = lin('#c8262b');
   const n = d.n, hw = DRIFT.W / 2, y = d.y;
   const norm = (i) => { const [ax, az] = d.pts[(i - 1 + n) % n], [bx, bz] = d.pts[(i + 1) % n], L = Math.hypot(bx - ax, bz - az) || 1; return [-(bz - az) / L, (bx - ax) / L]; };
-  const at = (i, w, h) => { const [x, z] = d.pts[i % n], [nx, nz] = norm(i % n); return [x + nx * w, y + h, z + nz * w]; };
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n, kerb = Math.floor(i / 1) % 2 ? red : white, start = i < 2;
+  const yAt = (i) => (d.ys ? d.ys[i % n] : y);
+  const at = (i, w, h) => { const [x, z] = d.pts[i % n], [nx, nz] = norm(i % n); return [x + nx * w, yAt(i) + h, z + nz * w]; };
+  if (d.open) { // a downhill run: a barrier across the back of the start, behind the line
+    const a0 = at(0, -hw - DRIFT.WALLW, -1.2), a1 = at(0, hw + DRIFT.WALLW, -1.2), b0 = at(0, -hw - DRIFT.WALLW, DRIFT.WALL), b1 = at(0, hw + DRIFT.WALLW, DRIFT.WALL);
+    quad(a0, a1, b0, b1, wallR);
+  }
+  for (let i = 0; i < (d.open ? n - 1 : n); i++) {
+    const j = (i + 1) % n, kerb = Math.floor(i / 1) % 2 ? red : white, start = i < 2 || (d.open && i >= n - 3); // (a run's finish line is at the bottom)
     const chk = (k) => (start ? ((k + i) % 2 ? white : lin('#111111')) : null);
     // the surface, in strips so the kerbs and the chequered start line show
     const lanes = [-hw, -hw + 1.2, hw - 1.2, hw];
@@ -218,7 +246,7 @@ export function driftMeshes(chunk, d) {
   const deck = new THREE.Mesh(g, mats.deck);
   // pillars every ~45 m
   const legs = [];
-  for (let i = 0; i < n; i += 15) { const [x, z] = d.pts[i], gy = chunk.heightAt(x, z); legs.push([x, gy - 1, z, y - 1.2 - gy + 1]); }
+  for (let i = 0; i < n; i += 15) { const [x, z] = d.pts[i], gy = chunk.heightAt(x, z), h = yAt(i) - 1.2 - gy + 1; if (h > 3) legs.push([x, gy - 1, z, h]); }
   const im = new THREE.InstancedMesh(pillarGeo, mats.pillar, legs.length);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3();
   legs.forEach(([x, gy, z, h], k) => im.setMatrixAt(k, m4.compose(v.set(x, gy, z), q, s.set(1, h, 1))));

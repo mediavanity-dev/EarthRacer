@@ -35,7 +35,7 @@ export const TILE_ITEMS = {
   hill: { icon: '⛳', what: 'Reach the summit flag in time' },
   rbt: { icon: '🔄', what: 'Lap a roundabout' },
   train: { icon: '🚆', what: 'Beat a train over a level crossing' },
-  drift: { icon: '🏁', what: 'Lap the drift track without touching a barrier' },
+  drift: { icon: '🏁', what: 'Drift the sky track (a lap or a downhill run) without touching a barrier' },
 };
 const TWISTS = {
   back: 'ride it backwards (from the far end)',
@@ -155,6 +155,8 @@ export class GamerPlus {
       if (items.length && !t?.cl) setTimeout(() => this.sidePop(`<b>🏆 Tile card ${items.filter((i) => t?.d.includes(i)).length}/${items.length}</b><br><span class="dim">☰ Things to do shows what's here</span>`, 'note', 4500), 1500);
     }
     this.specials(dt, v);
+    const side = this.dr?.phase === 'run'; // on a drift track the panel moves out of the way, to the left
+    if (side !== this.sideTask) { this.sideTask = side; this.taskEl().classList.toggle('side', side); }
     if (this.dr?.phase === 'run') this.driftRun(v);
     else if (ch && !this.dr && v.spec.terrain === 'land' && !this.game.sky && !this.game.elevator) this.driftDoor(ch, v);
     if (v.spec.terrain === 'land' && !this.game.sky && !v.high && !this.dr) {
@@ -488,7 +490,7 @@ export class GamerPlus {
     if (dist < 200 && !this.driftHinted.has(d.key)) {
       this.driftHinted.add(d.key);
       const best = this.gp.drift[d.key];
-      this.toast(`🏁 <b>A drift track up in the sky!</b> Stop on the yellow elevator platform to go up. Drifting never wears your tyres out up there; a clean lap scores most.${best ? ` Your best: ${best.toLocaleString()}` : ''}`, { ms: 7000 });
+      this.toast(`🏁 <b>${d.open ? 'A downhill drift run from the sky!' : 'A drift track up in the sky!'}</b> Stop on the yellow elevator platform to go up. Drifting never wears your tyres out up there; a clean ${d.open ? 'run' : 'lap'} scores most.${best ? ` Your best: ${best.toLocaleString()}` : ''}`, { ms: 7000 });
     }
     if (dist > 3.6 || Math.hypot(v.vx, v.vz) > 2 || v.flying || v.kind === 'dog') return;
     this.dr = { ch, d, phase: 'up', t: 0, hits: 0, style0: profile.stats.style, prog: 0, lastI: 0, plat: ch.stunts.driftPlat, hitCool: 0 };
@@ -510,10 +512,13 @@ export class GamerPlus {
     if (u < 1) return;
     if (D.phase === 'up') { // onto the start line, facing round the track
       const [sx, sz] = D.d.pts[1], [tx, tz] = D.d.pts[3], q = this.W(D.ch, sx, sz), r = this.W(D.ch, tx, tz);
-      v.x = q.x; v.z = q.z; v.y = D.d.y; v.lastGround = D.d.y; v.heading = Math.atan2(r.x - q.x, -(r.z - q.z));
+      const y1 = D.d.ys ? D.d.ys[1] : D.d.y;
+      v.x = q.x; v.z = q.z; v.y = y1; v.lastGround = y1; v.heading = Math.atan2(r.x - q.x, -(r.z - q.z));
       D.phase = 'run'; D.lastI = 1; D.prog = 0; D.style0 = profile.stats.style; D.t = 0;
       this.game.elevator = false;
-      this.toast('🏁 <b>Drift circuit.</b> One lap, round to the chequered line. Drift as much as you like; every barrier you touch costs you, and hit one too hard and you\'ll go through it.', { ms: 6000 });
+      this.toast(D.d.open
+        ? '🏁 <b>Downhill drift run.</b> It slopes all the way down to the ground: no gas needed, just steer and drift down to the chequered line at the bottom. Every barrier you touch costs you, and hit one too hard and you\'ll go through it.'
+        : '🏁 <b>Drift circuit.</b> One lap, round to the chequered line. Drift as much as you like; every barrier you touch costs you, and hit one too hard and you\'ll go through it.', { ms: 6000 });
     } else {
       if (D.plat) D.plat.position.y = L.y + 0.2;
       this.dr = null; this.game.elevator = false;
@@ -527,13 +532,16 @@ export class GamerPlus {
     const D = this.dr, d = D.d, ch = D.ch;
     if (ch.stunts?.drift !== d) { this.dr = null; return; }
     D.t += 1 / 60;
-    if (v.y < d.y - 3) { // over the edge
+    const lx = (v.x - ch.ox) / ch.sx, lz = v.z - ch.oz, q = driftAt(d, lx, lz);
+    if (q) D.lastY = q.y;
+    // over the edge (or, low down on a run, off the side onto the ground)
+    if (v.y < (D.lastY ?? d.y) - 3 || (!q && v.grounded && !v.onDeck)) {
+      const high = !d.open || (D.lastY ?? d.y) - (this.world.groundAt(v.x, v.z) ?? 0) > 20;
       this.dr = null; this.breakCombo();
-      this.toast('💥 Over the edge: it\'s a long way down. Back up the elevator to try again.', { ms: 4500 });
+      this.toast(high ? '💥 Over the edge: it\'s a long way down. Back up the elevator to try again.' : '💥 Off the track. Back up the elevator to try again.', { ms: 4500 });
       const t = this.taskEl(); if (!this.game.activity) t.hidden = true;
       return;
     }
-    const lx = (v.x - ch.ox) / ch.sx, lz = v.z - ch.oz, q = driftAt(d, lx, lz);
     if (!q) return; // through the barrier: falling
     const rad = (v.spec.radius || 1.2) * 0.75, lim = DRIFT.W / 2 - rad;
     if (q.dist > lim && !D.broke) {
@@ -551,15 +559,15 @@ export class GamerPlus {
         }
       }
     }
-    // progress round the loop (either way round counts)
-    let di = q.i - D.lastI; if (di > d.n / 2) di -= d.n; if (di < -d.n / 2) di += d.n;
+    // progress round the loop (either way round counts); a run only goes down
+    let di = q.i - D.lastI; if (!d.open) { if (di > d.n / 2) di -= d.n; if (di < -d.n / 2) di += d.n; }
     D.prog += di; D.lastI = q.i;
     const task = this.taskEl();
     if (!this.game.activity) {
       task.hidden = false;
-      task.innerHTML = `<div>🏁 Drift circuit · ${Math.min(100, Math.round((Math.abs(D.prog) / d.n) * 100))}%</div><div class="big">${Math.max(0, profile.stats.style - D.style0).toLocaleString()}</div><div class="sub">drift points · barrier hits ${D.hits}${D.hits ? '' : ' (clean so far)'}</div>`;
+      task.innerHTML = `<div>🏁 ${d.open ? 'Drift run' : 'Drift circuit'} · ${Math.max(0, Math.min(100, Math.round(((d.open ? D.prog : Math.abs(D.prog)) / d.n) * 100)))}%</div><div class="big">${Math.max(0, profile.stats.style - D.style0).toLocaleString()}</div><div class="sub">drift points · barrier hits ${D.hits}${D.hits ? '' : ' (clean so far)'}</div>`;
     }
-    if (Math.abs(D.prog) >= d.n - 1) this.driftFinish(v);
+    if (d.open ? D.prog >= d.n - 3 : Math.abs(D.prog) >= d.n - 1) this.driftFinish(v);
   }
   driftFinish(v) {
     const D = this.dr, d = D.d, clean = D.hits === 0;
@@ -570,10 +578,16 @@ export class GamerPlus {
     profile.coins += coins;
     if (clean) profile.stats.driftClean = (profile.stats.driftClean || 0) + 1;
     save();
-    this.stylePop(clean ? 'CLEAN CIRCUIT' : `Circuit · ${D.hits} barrier hit${D.hits > 1 ? 's' : ''}`, bonus);
-    this.toast(`🏁 <b>Lap done${clean ? ', clean!' : ''}</b> ${drift.toLocaleString()} drift + ${bonus.toLocaleString()} lap bonus = <b>${total.toLocaleString()}</b>${!best || total > best ? (best ? ' · new best!' : '') : ` · best ${best.toLocaleString()}`} · +${coins} coins. Going down…`, { ms: 7000 });
+    const what = d.open ? 'run' : 'circuit';
+    this.stylePop(clean ? `CLEAN ${what.toUpperCase()}` : `${what[0].toUpperCase() + what.slice(1)} · ${D.hits} barrier hit${D.hits > 1 ? 's' : ''}`, bonus);
+    this.toast(`🏁 <b>${d.open ? 'Run' : 'Lap'} done${clean ? ', clean!' : ''}</b> ${drift.toLocaleString()} drift + ${bonus.toLocaleString()} ${d.open ? 'run' : 'lap'} bonus = <b>${total.toLocaleString()}</b>${!best || total > best ? (best ? ' · new best!' : '') : ` · best ${best.toLocaleString()}`} · +${coins} coins.${d.open ? '' : ' Going down…'}`, { ms: 7000 });
     if (clean) this.credit(D.ch, 'drift');
     this.checkUnlocks();
+    if (d.open) { // a run ends on the ground: drive on
+      this.dr = null;
+      const t = this.taskEl(); if (!this.game.activity) t.hidden = true;
+      return;
+    }
     // onto the elevator at the top, and down
     D.phase = 'down'; D.t = 0; this.game.elevator = true;
     if (D.plat) D.plat.position.y = d.y - 0.2;

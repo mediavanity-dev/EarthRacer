@@ -28,7 +28,7 @@ import { Signs } from './world/signs.js';
 import { Smoke } from './world/smoke.js';
 import { Wake } from './world/wake.js';
 import { Debris, TreeHits } from './world/debris.js';
-import { roadFocus } from './world/materials.js';
+import { roadFocus, env as shaderEnv } from './world/materials.js';
 import { Radio } from './data/radio.js';
 import { StreetView } from './ui/streetview.js';
 import { governorStop, buildRamp, makePath, R as PIPE_R, WIDTH as PIPE_W } from './world/turnaround.js';
@@ -575,7 +575,7 @@ let devTaps = [];
 $('#speed').addEventListener('pointerdown', () => {
   if (game.state !== 'driving' || Math.abs(game.v?.vf || 0) > 1) { devTaps = []; return; }
   const now = Date.now();
-  devTaps = devTaps.filter((t) => now - t < 3000); devTaps.push(now);
+  devTaps = devTaps.filter((t) => now - t < 4000); devTaps.push(now);
   if (devTaps.length < 7) return;
   devTaps = [];
   input.enabled = false;
@@ -1056,7 +1056,7 @@ function renderTab(tab, body) {
   const ch = world.chunkAt(v.x, v.z);
   if (tab === 'garage') {
     body.innerHTML = `<h3>Service</h3><div class="list" id="svc"></div>
-      <h3>Summon a vehicle</h3><p class="note">It turns up right where you are. Better vehicles are earned. Top speed is the posted limit plus 10 mph where the map knows it, otherwise ${game.mph ? `${Math.round(SPEED_CAP * 3.6 / 1.609)} mph` : `${Math.round(SPEED_CAP * 3.6)} km/h`}.</p><div class="list" id="vl"></div>
+      <h3>Summon a vehicle</h3><p class="note">It turns up right where you are. Better vehicles are earned. Top speed is the posted limit plus 20 mph where the map knows it, otherwise ${game.mph ? `${Math.round(SPEED_CAP * 3.6 / 1.609)} mph` : `${Math.round(SPEED_CAP * 3.6)} km/h`}.</p><div class="list" id="vl"></div>
       ${Object.keys(profile.paints || {}).length ? `<h3>🎨 Paint jobs</h3><p class="note">Earned with the biggest feats. For your ${esc(VEHICLES[v.kind].name.toLowerCase())}:</p><div class="chips" id="paints"><button class="chip" data-p="">Factory</button>${Object.keys(profile.paints).map((k) => `<button class="chip" data-p="${k}" style="border-color:${PAINTS[k].color}">${PAINTS[k].name}</button>`).join('')}</div>` : ''}`;
     body.querySelectorAll('#paints .chip').forEach((b) => b.onclick = () => {
       (profile.paint ||= {})[v.kind] = b.dataset.p || null; save();
@@ -1168,7 +1168,7 @@ function renderTab(tab, body) {
     const wipe = body.querySelector('#wipe');
     wipe.onclick = () => confirmStartOver();
   } else if (tab === 'help') {
-    body.innerHTML = `<h3>The rules</h3><p class="note">The world is built live from OpenStreetMap. You can only carry on from where you last stopped. To go somewhere new, drive there, take a bus, train, ferry, cruise or plane from a stop (trips take as long as they really would), or use a random placement (${RANDOM_PER_WEEK} a week). Top speed is the posted speed limit plus 10 mph where OpenStreetMap knows it, otherwise ${Math.round(SPEED_CAP * 3.6)} km/h, and never faster than the map can load.</p>
+    body.innerHTML = `<h3>The rules</h3><p class="note">The world is built live from OpenStreetMap. You can only carry on from where you last stopped. To go somewhere new, drive there, take a bus, train, ferry, cruise or plane from a stop (trips take as long as they really would), or use a random placement (${RANDOM_PER_WEEK} a week). Top speed is the posted speed limit plus 20 mph where OpenStreetMap knows it, otherwise ${Math.round(SPEED_CAP * 3.6)} km/h, and never faster than the map can load.</p>
       <h3>Things to do</h3><p class="note">📦 <b>Jobs</b>: deliveries between shops. 🏁 <b>Races</b>: a daily route in each area, with your ghost. 🛣️ <b>Street atlas</b>: every named street you drive. 🌉 <b>Bridges</b>. 📮 <b>Postcards</b>: drive past landmarks. ${flag('UN')} <b>Countries</b>. ✨ <b>Style</b>: near misses, drifts, overtakes, slipstreams and airtime build a combo; crashes break it.</p>
       <h3>Gamer mode</h3><p class="note">🏆 <b>Tile cards</b>: each map tile lists what's there; do it all to claim the tile. 🎢 <b>Sky tracks</b>: medals, your ghost, a daily twist, gaps, forks, corkscrews and lift bridges; chain them for a multiplier. 🏁 <b>Drift tracks</b>: high in the sky, up a car elevator; a clean lap scores most. 🔥 <b>Hot deliveries</b> against the clock. ⭐ <b>Golden cars</b> to tag and 🚐 <b>getaway vans</b> to stop. 🚆 Beat trains over level crossings, 🔄 lap roundabouts, ⛳ race to summit flags, 🅿️ stop dead in parking boxes, 🎳 bowl, 🎯 land on bullseyes and 🌀 ride the wall of death. 📸 Speed cameras pay most right on the limit.</p>
       <h3>Conditions</h3><p class="note">Weather is live where you are: rain and snow cut grip, fog shortens the view, headwinds slow bikes and boats. Day and night follow the sun where you are. Traffic drives on the correct side for the country. Fuel runs out, so stop at fuel stations.</p>
@@ -2102,8 +2102,8 @@ function updateCamera(dt) {
   const bx = bx0 * cyw - bz0 * syw, bz = bx0 * syw + bz0 * cyw;
   let dist = s.camDist * camCtl.zoom, h = s.camH * camCtl.zoom * (1 + camCtl.pitch);
   if (game.cam === 1) { dist *= 3.4; h *= 3.6; } // Far: twice as far back as it was
-  dist += speed * 0.04;
   const target = new THREE.Vector3();
+  shaderEnv.uCut.value = 0;
   const look = new THREE.Vector3();
   if (game.turn?.path && game.cam !== 2) {
     // the turnaround: watch it from the side, like a skate video
@@ -2142,29 +2142,16 @@ function updateCamera(dt) {
     look.set(v.x + lfx * 30, v.y + eye - 0.6 + Math.sin(v.pitch) * 30 - camCtl.pitch * 20, v.z + lfz * 30);
     camPos.copy(target); camLook.copy(look);
   } else {
-    // keep the camera out of buildings: pull it in towards the vehicle
-    // Find the first blocked point finely (a coarse step made the distance jump between a few fixed
-    // values as walls slid past at a corner), then come in quickly but smoothly, and only drift back
-    // out once the way has stayed clear for a moment, so passing corners don't pump the camera in and out.
-    let k0 = 1;
-    if (!v.flying) {
-      const hit = (t) => world.collide(v.x - bx * dist * t, v.z - bz * dist * t, 0.6);
-      let lo = 0.2, hi = -1;
-      for (let t = 0.3; t <= 1.001; t += 0.1) { if (hit(t)) { hi = t; break; } lo = t; }
-      if (hi > 0) { for (let i = 0; i < 4; i++) { const m = (lo + hi) / 2; if (hit(m)) hi = m; else lo = m; } k0 = Math.max(0.22, lo - 0.08); }
-    }
-    const k1 = game.camK ?? 1;
-    if (k0 < k1 - 0.01) { game.camHold = 0.7; game.camK = k1 + (k0 - k1) * Math.min(1, dt * 14); }
-    else if ((game.camHold = (game.camHold || 0) - dt) <= 0) game.camK = k1 + (k0 - k1) * Math.min(1, dt * 1.2);
-    const kd = game.camK;
-    target.set(v.x - bx * dist * kd, v.y + h * (0.6 + 0.4 * kd), v.z - bz * dist * kd);
+    // a fixed distance and height, whatever the speed or the buildings: walls between the camera and
+    // the vehicle are simply not drawn (the building shader's see-through), so the camera never pumps in and out
+    target.set(v.x - bx * dist, v.y + h, v.z - bz * dist);
     const g = world.groundAt(target.x, target.z);
     if (g != null && target.y < g + 1.5) target.y = g + 1.5;
     look.set(v.x + fx * 4, v.y + h * 0.35, v.z + fz * 4);
     if (!camInit) { camPos.copy(target); camLook.copy(look); camInit = true; }
-    const k = 1 - Math.exp(-dt * (6 + 10 * (1 - kd))); // stiffer when pulled in (no lag into walls), without a sudden switch
-    camPos.lerp(target, k);
+    camPos.lerp(target, 1 - Math.exp(-dt * 6));
     camLook.lerp(look, 1 - Math.exp(-dt * 12));
+    shaderEnv.uCut.value = 1; shaderEnv.uCamP.value.copy(camPos); shaderEnv.uCarP.value.set(v.x, v.y + 1, v.z);
   }
   camera.position.copy(camPos);
   if (game.shake > 0.01) {
@@ -2174,7 +2161,7 @@ function updateCamera(dt) {
   // speed feel: tiny rumble at speed on rough ground
   if (game.cam === 3) camera.up.copy(topUp); else if (game.sky?.f && game.cam !== 2) camera.up.copy(skyUp); else { camera.up.set(0, 1, 0); skyUp.set(0, 1, 0); }
   camera.lookAt(camLook);
-  const fov = game.cam === 3 ? 50 : 60 + Math.min(18, speed * 0.55) + (game.cam === 2 ? 6 : 0);
+  const fov = game.cam === 3 ? 50 : game.cam === 2 ? 66 + Math.min(18, speed * 0.55) : 66; // the follow cameras keep one field of view (no zooming with speed)
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
 }
 
@@ -2511,7 +2498,9 @@ function renderSplit() {
   camera.aspect = half / H; camera.updateProjectionMatrix();
   renderer.setViewport(0, 0, half, H); renderer.setScissor(0, 0, half, H); renderer.render(scene, camera);
   split.cam.aspect = (W - half) / H; split.cam.updateProjectionMatrix();
+  const cut = shaderEnv.uCut.value; shaderEnv.uCut.value = 0; // (the see-through is for player 1's camera)
   renderer.setViewport(half, 0, W - half, H); renderer.setScissor(half, 0, W - half, H); renderer.render(scene, split.cam);
+  shaderEnv.uCut.value = cut;
   renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
 }
 

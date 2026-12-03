@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const env = {
+  // the follow camera's see-through: building walls between the camera and the vehicle aren't drawn
+  uCamP: { value: new THREE.Vector3() }, uCarP: { value: new THREE.Vector3() }, uCut: { value: 0 },
   uTime: { value: 0 },
   uWind: { value: 0 },  // 0..1.5
   uSnow: { value: 0 },  // 0..1
@@ -94,8 +96,13 @@ export const buildingMat = new THREE.MeshLambertMaterial({ vertexColors: true, s
 buildingMat.onBeforeCompile = (shader) => {
   Object.assign(shader.uniforms, env);
   shader.vertexShader = 'attribute vec2 aB; varying vec3 vWP; varying vec3 vON; varying vec2 vB;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vON = normal; vB = aB;');
-  shader.fragmentShader = 'uniform float uNight; uniform float uSnow; varying vec3 vWP; varying vec3 vON; varying vec2 vB;\nfloat hsh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n' + shader.fragmentShader
+  shader.fragmentShader = 'uniform float uNight; uniform float uSnow; uniform vec3 uCamP; uniform vec3 uCarP; uniform float uCut; varying vec3 vWP; varying vec3 vON; varying vec2 vB;\nfloat hsh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n' + shader.fragmentShader
     .replace('#include <color_fragment>', `#include <color_fragment>
+      // the follow camera looks through any wall between it and the vehicle (instead of pulling in)
+      if (uCut > 0.5) {
+        vec3 cd = uCarP - uCamP; float cl = length(cd); vec3 cu = cd / max(cl, 0.001); vec3 cw = vWP - uCamP; float ca = dot(cw, cu);
+        if (ca > 0.0 && ca < cl - 1.0 && length(cw - cu * ca) < 0.25 + 2.1 * ca / cl) discard; // a cone: thin at the camera, about car-wide at the car
+      }
       // window styles: 1 house, 2 shopfront with floors above, 3 glass tower, 4 industrial shed, 5 flats,
       // 6 offices (ribbon glazing), 7 civic (tall windows), 8 tank (ribbed, no windows); tint 1-2 shutters, 3 Paris grey-blue, 5-9 sign colour
       float st = mod(vB.x, 10.0), tint = floor(vB.x / 10.0 + 0.01);

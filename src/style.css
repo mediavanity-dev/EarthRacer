@@ -195,6 +195,9 @@ body[data-sign="uk"] .shield, body[data-sign="au"] .shield { background: #1f6b3a
 body[data-sign="fr"] .shield, body[data-sign="de"] .shield, body[data-sign="central"] .shield { background: #c8102e; color: #fff; border-color: #fff; }
 @media (max-height: 500px) { #banner { top: calc(46px + var(--safe-t)); } #banner .nm { font-size: 19px; padding: 4px 14px; } }
 #task:not([hidden]) + #banner { top: calc(112px + var(--safe-t)); }
+#task.side { left: calc(12px + var(--safe-l)); top: 34%; transform: none; min-width: 0; max-width: 40vw; text-align: left; padding: 6px 12px; }
+#task.side .big { font-size: 20px; }
+#task.side:not([hidden]) + #banner { top: calc(64px + var(--safe-t)); }
 
 .touch .tbtn.tilt-wake { left: 50%; transform: translateX(-50%); bottom: calc(110px + var(--safe-b)); padding: 0 18px; height: 52px; font-size: 16px; font-weight: 700; background: var(--blue); border-color: var(--blue); z-index: 2; }
 
@@ -385,7 +388,8 @@ body[data-sign="au"] #sidepops .nm { --bg: #fff; --fg: #16357a; --bd: #16357a; }
 .tipjar { margin-top: 18px; padding-top: 6px; border-top: 1px solid #ffffff14; }
 .tipjar .row .btn small { text-align: center; font-size: 14px; font-weight: 700; color: var(--ink); }
 
-#hud #speed { pointer-events: auto; }
+#hud #speed { pointer-events: auto; position: relative; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+#speed::before { content: ""; position: absolute; inset: -22px -22px -16px -22px; } /* a bigger target for the 7 taps */
 
 /* damage: the bar pulses on a hit and shows what it cost */
 #dmgbar.hit i { animation: dmghit 0.6s ease-out; }
