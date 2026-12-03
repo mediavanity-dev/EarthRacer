@@ -273,10 +273,10 @@ export class World {
     if (r) { r.chunk = c; r.px = c.ox + r.px * c.sx; r.pz += c.oz; }
     return r;
   }
-  collide(x, z, rad) {
+  collide(x, z, rad, y) {
     const c = this.chunkAt(x, z);
     if (!c) return null;
-    const h = c.collide((x - c.ox) / c.sx, z - c.oz, rad);
+    const h = c.collide((x - c.ox) / c.sx, z - c.oz, rad, y);
     if (h) { h.x = c.ox + h.x * c.sx; h.z += c.oz; }
     return h;
   }

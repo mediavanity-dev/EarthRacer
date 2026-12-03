@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { rng, hashStr } from '../geo.js';
 
-export const DRIFT = { W: 18, UP: 150, WALL: 1.1, WALLW: 0.6, LIFT_S: 7 };
+export const DRIFT = { W: 18, UP: 150, WALL: 2.2, WALLW: 0.6, LIFT_S: 7 };
 const STEP = 3, CELL = 24;
 
 /** Plan a drift track for a tile, or null (most tiles don't get one). The layout is a ring of corners
@@ -168,7 +168,7 @@ function index(d) {
   d.cells = new Map();
   const n = d.n;
   for (let i = 0; i < (d.open ? n - 1 : n); i++) {
-    const [ax, az] = d.pts[i], [bx, bz] = d.pts[(i + 1) % n], pad = DRIFT.W / 2 + 4;
+    const [ax, az] = d.pts[i], [bx, bz] = d.pts[(i + 1) % n], pad = DRIFT.W / 2 + 10;
     for (let x = Math.floor((Math.min(ax, bx) - pad) / CELL); x <= Math.floor((Math.max(ax, bx) + pad) / CELL); x++) {
       for (let z = Math.floor((Math.min(az, bz) - pad) / CELL); z <= Math.floor((Math.max(az, bz) + pad) / CELL); z++) {
         const k = `${x},${z}`; let l = d.cells.get(k); if (!l) d.cells.set(k, (l = [])); l.push(i);
@@ -178,7 +178,7 @@ function index(d) {
 }
 
 /** Where a tile-local point is on the track: { y, lat (m from the centre line, + = left of travel... signed), i, nx, nz (out from the centre line), along } or null. */
-export function driftAt(d, x, z) {
+export function driftAt(d, x, z, out = DRIFT.WALLW) { // out: how far beyond the deck edge still counts
   const l = d.cells.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`);
   if (!l) return null;
   let best = null;
@@ -191,7 +191,7 @@ export function driftAt(d, x, z) {
       best = { dist, i, t, L, lat: side, nx: (x - px) / (dist || 1), nz: (z - pz) / (dist || 1), tx: dx / L, tz: dz / L };
     }
   }
-  if (!best || best.dist > DRIFT.W / 2 + DRIFT.WALLW) return null;
+  if (!best || best.dist > DRIFT.W / 2 + out) return null;
   if (d.ys) { // a downhill run: the height along it, and how steeply it drops (rise per metre along tx, tz)
     const a = d.ys[best.i], b = d.ys[best.i + 1] ?? a;
     best.y = a + (b - a) * best.t; best.grade = (b - a) / (best.L || 1);

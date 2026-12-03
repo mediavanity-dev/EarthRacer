@@ -231,7 +231,7 @@ async function build({ x, y, opts }) {
   };
   const footprints = [];
   const uses = {}; // how many buildings got each use (for checking)
-  const fpPts = [], fpIdx = [];
+  const fpPts = [], fpIdx = [], fpTop = [];
   // shops, cafes, offices... (1) and schools, hospitals... (2) standing in or right at a building
   const BG = 32, bgc = E / BG, bizGrid = new Map(), biz = fabric.biz || [];
   for (let k = 0; k < biz.length; k += 3) { const key = Math.floor(biz[k + 1] / bgc) * 100 + Math.floor(biz[k] / bgc); (bizGrid.get(key) || bizGrid.set(key, []).get(key)).push(k); }
@@ -440,7 +440,7 @@ async function build({ x, y, opts }) {
     }
     footprints.push({ ring: outer, bb: bbox(outer), top: top2 });
     // only solid-from-the-ground buildings block vehicles (not bridges over roads, canopies)
-    if (!(bd.minHeight > 2)) { fpIdx.push(fpPts.length / 2); for (const [px, py] of outer) fpPts.push(X(px), Z(py)); }
+    if (!(bd.minHeight > 2)) { fpIdx.push(fpPts.length / 2); fpTop.push(roofTop); for (const [px, py] of outer) fpPts.push(X(px), Z(py)); }
   }
   fpIdx.push(fpPts.length / 2);
   const buildings = pos.length ? { pos: new Float32Array(pos), nrm: new Float32Array(nrm), col: new Float32Array(col), win: new Float32Array(win) } : null;
@@ -885,12 +885,12 @@ async function build({ x, y, opts }) {
     rails: railList, track,
     gridN: GRID, grid, xs, zs, maskN: MASK, mask, mPerMask: tileM / MASK,
     terrain: { pos: tPos, uv: tUv }, texture,
-    buildings, roadMesh, fp: { pts: new Float32Array(fpPts), idx: new Uint32Array(fpIdx) },
+    buildings, roadMesh, fp: { pts: new Float32Array(fpPts), idx: new Uint32Array(fpIdx), top: new Float32Array(fpTop) },
     lamps: new Float32Array(props.lamp), posts: new Float32Array(props.post),
     trees: packTrees(blobs), cones: packTrees(cones),
     roads, streets, pois, stops, labels, uses, parking,
   };
-  const transfer = [grid.buffer, xs.buffer, zs.buffer, mask.buffer, tPos.buffer, tUv.buffer, texture, payload.fp.pts.buffer, payload.fp.idx.buffer, payload.lamps.buffer, payload.posts.buffer];
+  const transfer = [grid.buffer, xs.buffer, zs.buffer, mask.buffer, tPos.buffer, tUv.buffer, texture, payload.fp.pts.buffer, payload.fp.idx.buffer, payload.fp.top.buffer, payload.lamps.buffer, payload.posts.buffer];
   if (buildings) transfer.push(buildings.pos.buffer, buildings.nrm.buffer, buildings.col.buffer, buildings.win.buffer);
   if (roadMesh) transfer.push(roadMesh.pos.buffer, roadMesh.col.buffer, roadMesh.nrm.buffer);
   if (track) transfer.push(track.pos.buffer, track.uv.buffer, track.nrm.buffer);

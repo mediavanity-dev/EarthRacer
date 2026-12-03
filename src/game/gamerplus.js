@@ -517,8 +517,8 @@ export class GamerPlus {
       D.phase = 'run'; D.lastI = 1; D.prog = 0; D.style0 = profile.stats.style; D.t = 0;
       this.game.elevator = false;
       this.toast(D.d.open
-        ? '🏁 <b>Downhill drift run.</b> It slopes all the way down to the ground: no gas needed, just steer and drift down to the chequered line at the bottom. Every barrier you touch costs you, and hit one too hard and you\'ll go through it.'
-        : '🏁 <b>Drift circuit.</b> One lap, round to the chequered line. Drift as much as you like; every barrier you touch costs you, and hit one too hard and you\'ll go through it.', { ms: 6000 });
+        ? '🏁 <b>Downhill drift run.</b> It slopes all the way down to the ground: no gas needed, just steer and drift down to the chequered line at the bottom. Every barrier you touch costs you, but they\'re tough.'
+        : '🏁 <b>Drift circuit.</b> One lap, round to the chequered line. Drift as much as you like; every barrier you touch costs you, but they\'re tough.', { ms: 6000 });
     } else {
       if (D.plat) D.plat.position.y = L.y + 0.2;
       this.dr = null; this.game.elevator = false;
@@ -532,7 +532,7 @@ export class GamerPlus {
     const D = this.dr, d = D.d, ch = D.ch;
     if (ch.stunts?.drift !== d) { this.dr = null; return; }
     D.t += 1 / 60;
-    const lx = (v.x - ch.ox) / ch.sx, lz = v.z - ch.oz, q = driftAt(d, lx, lz);
+    const lx = (v.x - ch.ox) / ch.sx, lz = v.z - ch.oz, q0 = driftAt(d, lx, lz, D.broke ? undefined : 7), q = q0 && (q0.dist <= DRIFT.W / 2 + DRIFT.WALLW || Math.abs(v.y - q0.y) < 2.5) ? q0 : null;
     if (q) D.lastY = q.y;
     // over the edge (or, low down on a run, off the side onto the ground)
     if (v.y < (D.lastY ?? d.y) - 3 || (!q && v.grounded && !v.onDeck)) {
@@ -546,7 +546,7 @@ export class GamerPlus {
     const rad = (v.spec.radius || 1.2) * 0.75, lim = DRIFT.W / 2 - rad;
     if (q.dist > lim && !D.broke) {
       const vn = v.vx * q.nx + v.vz * q.nz;
-      if (vn > 9) { // too hard: straight through it
+      if (vn > 60) { // tough barriers: only a head-on hit at well over 100 mph goes straight through
         D.broke = true; this.sound.crash(8); this.game.shake = 0.8;
         this.debris?.bits(v.x, v.y + 0.8, v.z, q.nx, q.nz, vn, '#e8e6e0', { n: 10, size: 0.6, lift: 0.5 });
         this.toast('💥 Straight through the barrier!', { ms: 2500 });

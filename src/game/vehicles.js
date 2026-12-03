@@ -89,7 +89,7 @@ export const VEHICLES = {
   hawk: {
     name: 'Hawk', icon: '🦅', top: 44.7, accel: 6, brake: 4, grip: 6, wheelbase: 1.2, steer: 0.6, radius: 0.9,
     fuel: 0, use: 0, terrain: 'air', hawk: true, noLimit: true, offroadTop: 44.7, sound: 'hawk', camDist: 8, camH: 2.8, mass: 0.1, feat: true, tough: 1.2,
-    about: 'Flies at up to 100 mph (160 km/h) and climbs a kilometre above the ground. Flap (gas) to climb, let go to glide down, hold the brake to dive like a stone. Takes off from anywhere and screeches on the horn.',
+    about: 'Flies at up to 100 mph (160 km/h) and climbs a kilometre above the ground. Flap (gas) to climb, let go to glide down, hold the brake to dive like a stone, up to 220 mph (354 km/h). Takes off from anywhere and screeches on the horn.',
     unlock: { what: 'Take off 20 times in the paramotor or hang glider', key: 'flights', n: 20 },
   },
   solar: {

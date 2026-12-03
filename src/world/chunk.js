@@ -219,13 +219,15 @@ export function makeChunk(p, { anisotropy = 4 } = {}) {
       }
       return null;
     },
-    /** Push a circle (x, z, radius) out of buildings. Returns { x, z, nx, nz, depth } or null. */
-    collide(x, z, rad) {
+    /** Push a circle (x, z, radius) out of buildings. Returns { x, z, nx, nz, depth, top } or null.
+     *  With y, buildings whose roof (top) is below y are passed over. */
+    collide(x, z, rad, y) {
       const l = bldCells.get(cellOf(x, z));
       if (!l) return null;
       let hit = null;
       for (const b of l) {
         if (x < bBox[b * 4] - rad || x > bBox[b * 4 + 2] + rad || z < bBox[b * 4 + 1] - rad || z > bBox[b * 4 + 3] + rad) continue;
+        if (y !== undefined && fp.top && y > fp.top[b]) continue; // above the roof
         const s = fp.idx[b], e = fp.idx[b + 1];
         let inside = false, bestD = Infinity, bx = 0, bz = 0;
         for (let i = s, j = e - 1; i < e; j = i++) {
@@ -242,7 +244,7 @@ export function makeChunk(p, { anisotropy = 4 } = {}) {
         nx /= L; nz /= L;
         if (inside) { nx = -nx; nz = -nz; }
         const depth = inside ? bestD + rad : rad - bestD;
-        if (!hit || depth > hit.depth) hit = { x: x + nx * depth, z: z + nz * depth, nx, nz, depth };
+        if (!hit || depth > hit.depth) hit = { x: x + nx * depth, z: z + nz * depth, nx, nz, depth, top: fp.top ? fp.top[b] : Infinity };
       }
       return hit;
     },

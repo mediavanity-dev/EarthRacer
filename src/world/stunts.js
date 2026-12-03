@@ -128,6 +128,13 @@ export function addStunts(chunk, mode = 'explorer', side = 'right') {
       st.stars.push({ x: o.x + fx * (o.L + d), z: o.z + fz * (o.L + d), y: o.y + o.H + h, key: `${chunk.key}:${mode}:s${list === st.ramps ? 'r' : 'k'}${i}` });
     });
   }
+  // every ramp and kicker works both ways: a mirror image back to back with it, high ends together
+  for (const list of [st.ramps, st.kicks]) {
+    for (const o of list.slice()) {
+      const [fx, fz] = fw(o.a);
+      list.push({ ...o, x: o.x + fx * o.L * 2, z: o.z + fz * o.L * 2, a: o.a + Math.PI, twin: true });
+    }
+  }
   if (G) {
     const busy = chunk.roads.filter((rd) => rd.c <= 6 && rd.p.length >= 24 && !(rd.f & 2));
     // coin trails: eight coins along a road

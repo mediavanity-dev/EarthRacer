@@ -5,6 +5,7 @@
 import { VEHICLES, SPEED_CAP } from './vehicles.js';
 
 const G = 9.81;
+const DIVE_TOP = 98.3; // the hawk in a dive: 220 mph (a real red-tail stoops at well over 100)
 // collision circles along the vehicle: [offset forward (m), radius]
 const HITBOX = {
   bike: [[0, 0.45]],
@@ -206,7 +207,7 @@ export class VehicleState {
     // buildings
     if (!this.high) for (const [off, r] of HITBOX[this.kind]) {
       const cx = this.x + fx * off, cz = this.z + fz * off;
-      const h = w.collide(cx, cz, r);
+      const h = w.collide(cx, cz, r, this.y + 0.3); // (a car up on a sky track or bridge passes over low roofs)
       if (!h) continue;
       this.x += h.x - cx; this.z += h.z - cz;
       const vn = this.vx * h.nx + this.vz * h.nz;
@@ -400,9 +401,9 @@ export class VehicleState {
     }
     this.x += this.vx * dt; this.z += this.vz * dt;
     // low over buildings (or rolling on the ground): don't pass through walls
-    if (!this.flying || this.y - ground < 25) {
-      const h = w.collide(this.x, this.z, 1.0);
-      if (h && (!this.flying || this.y - ground < 12)) {
+    if (!this.flying || this.y - ground < 80) { // only below the building's real roof (no ghost wall above it)
+      const h = w.collide(this.x, this.z, 1.0, this.flying ? this.y - 0.3 : undefined);
+      if (h) {
         this.x = h.x; this.z = h.z;
         if (this.flying) { this.hurt(6, ev, 'crash'); this.vy = Math.min(this.vy, -1); }
       }
@@ -422,7 +423,7 @@ export class VehicleState {
     return ev;
   }
 
-  // The hawk: up from anywhere with a flap, up to 100 mph and a kilometre high; the brake is a dive.
+  // The hawk: up from anywhere with a flap, up to 100 mph and a kilometre high; the brake is a dive (up to 220 mph).
   stepHawk(dt, input, ctx, ev, ground) {
     const s = this.spec, w = ctx.world, t = input.throttle, b = input.brake;
     this.steer += (input.steer - this.steer) * Math.min(1, dt * (input.analog ? 6 : 3));
@@ -441,7 +442,7 @@ export class VehicleState {
         this.barrel = { t: 0, dir }; ev.push({ type: 'barrel', fast: this.vf > 15 });
       }
       let want, climb;
-      if (this.diving) { want = s.top; climb = -48 * b; }                  // wings folded: down like a stone
+      if (this.diving) { want = DIVE_TOP; climb = -48 * b; }               // wings folded: down like a stone, up to 220 mph
       else { want = 12 + t * (s.top - 12); climb = t > 0.05 ? -1.5 + t * 13 : -1.6; } // flap to climb and speed up; glide down slowly
       // pulls out of a dive by itself, starting as high as it needs to at that speed (about 2.2 g)
       const pull = this.diving && this.vy < 0 && agl < (this.vy * this.vy) / (2 * 22) + 8;
@@ -449,9 +450,10 @@ export class VehicleState {
       if (agl > 1000) climb = Math.min(climb, -0.5);                       // ceiling: a kilometre up
       if (this.barrel) want = Math.min(s.top * 1.15, Math.max(want, this.vf) + 6); // wings tucked in a roll: a burst of speed
       // never far ahead of the map that's loaded
-      const look = Math.max(60, this.vf * 5);
+      const look = Math.max(60, this.vf * (this.diving ? 2 : 5)); // (a dive is short: it only needs the map just ahead)
       if (!w.isReady(this.x + fx * look, this.z + fz * look)) want = Math.min(want, 14);
-      this.vf += (want - this.vf) * Math.min(1, dt * (this.barrel ? 2.5 : this.diving ? 1.6 : 0.7));
+      if (this.diving) this.vf = this.vf < want ? Math.min(want, this.vf + (16 + 12 * b) * dt) : this.vf + (want - this.vf) * Math.min(1, dt * 1.6); // a dive: straight up to full speed (to 220 mph in about 4 s)
+      else this.vf += (want - this.vf) * Math.min(1, dt * (this.barrel ? 2.5 : 0.7));
       this.vy += (climb - this.vy) * Math.min(1, dt * (pull ? 6 : this.diving ? 2.5 : 1.3));
       this.heading += this.steer * (this.diving ? 0.5 : 0.95) * dt;
       const wind = ctx.wind || [0, 0];
@@ -472,9 +474,9 @@ export class VehicleState {
     const sp = Math.hypot(this.vx, this.vz);
     if (sp > 0.1 && !w.isReady(this.x + (this.vx / sp) * 40, this.z + (this.vz / sp) * 40)) { this.vx = 0; this.vz = 0; ev.push({ type: 'blocked', why: 'map' }); }
     this.x += this.vx * dt; this.z += this.vz * dt;
-    if (this.y - ground < 25) { // low among the buildings: don't fly through walls
-      const h = w.collide(this.x, this.z, 0.8);
-      if (h && this.y - ground < 14) { this.x = h.x; this.z = h.z; if (this.flying && sp > 8) { this.hurt(4, ev, 'crash'); this.vf *= 0.5; } }
+    if (!this.flying || this.y - ground < 80) { // among the buildings: walls up to the real roof, nothing above it
+      const h = w.collide(this.x, this.z, 0.8, this.flying ? this.y - 0.3 : undefined);
+      if (h) { this.x = h.x; this.z = h.z; if (this.flying && sp > 8) { this.hurt(4, ev, 'crash'); this.vf *= 0.5; } }
     }
     this.odo = (this.odo || 0) + Math.hypot(this.x - px, this.z - pz);
     this.surface = this.flying ? 'air' : 'offroad'; this.slip = 0;
@@ -485,7 +487,7 @@ export class VehicleState {
     if (this.barrel) { this.barrel.t += dt; const u = Math.min(1, this.barrel.t / 0.75); spin = this.barrel.dir * Math.PI * 2 * u * u * (3 - 2 * u); if (u >= 1 || !this.flying) { this.barrel = null; spin = 0; } }
     this.roll = this.bank + spin;
     this.rpm += ((this.flying ? 0.2 + t * 0.8 : 0) - this.rpm) * Math.min(1, dt * 6);
-    this.limit = s.top; this.limitWhy = this.flying ? (this.diving ? 'diving' : null) : 'flap (gas) to take off';
+    this.limit = this.diving ? DIVE_TOP : s.top; this.limitWhy = this.flying ? (this.diving ? 'diving' : null) : 'flap (gas) to take off';
     this.lastGround = ground;
     return ev;
   }
