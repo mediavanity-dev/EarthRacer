@@ -34,11 +34,13 @@ async function overpass(query, attempts = 4) {
 // Overpass is shared: at most 2 requests in flight.
 let inflight = 0;
 const waiting = [];
-async function slot(fn) {
-  if (inflight >= 2) await new Promise((r) => waiting.push(r));
+async function slot(fn, first = false) {
+  if (inflight >= 2) await new Promise((r) => (first ? waiting.unshift(r) : waiting.push(r)));
   inflight++;
   try { return await fn(); } finally { inflight--; waiting.shift()?.(); }
 }
+/** Any Overpass query, sharing the same servers and the two-at-a-time limit (ski areas use it). */
+export const overpassQuery = (q) => slot(() => overpass(q), true); // (ahead of the queue of building detail)
 
 const TYPES = /^(house|detached|semidetached_house|terrace|bungalow|cabin|farm|apartments|residential|commercial|retail|office|industrial|warehouse|church|cathedral|chapel|mosque|temple|synagogue|shrine|barn|farm_auxiliary|garage|garages|shed|school|hospital|hotel|train_station|stadium|greenhouse|hut|supermarket|kiosk|manufacture|dormitory|public|civic|government|university|college|kindergarten|fire_station|transportation|service|storage_tank|hangar|boathouse|parking)$/;
 

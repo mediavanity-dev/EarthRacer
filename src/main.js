@@ -19,6 +19,7 @@ import { startGame, GAMES, gamesFor, rivalTarget } from './ui/minigames.js';
 import { profile, save, flush, resetProfile, randomLeft, randomUnlimited, nextWeekReset, RANDOM_PER_WEEK } from './game/profile.js';
 import { fetchWeather, whereIs, searchPlace, waveHeight, postcard, drivingSide, usesMph, flag } from './data/services.js';
 import { haversine, offsetGeo } from './geo.js';
+import { areasNear, areaDetail, snowStatus, SkiArea, OFFER_M, colourFor } from './game/ski.js';
 import { Input } from './input.js';
 import { L, isEnglish } from './i18n.js';
 import { Sound } from './audio.js';
@@ -195,6 +196,7 @@ scene.add(headlight, headTarget); headlight.target = headTarget;
 
 // ---------- vehicles ----------
 function spawnVehicle(kind, x, z, heading) {
+  if (kind !== 'skier' && game.ski) endSki(false);
   if (game.model) scene.remove(game.model.group);
   const prev = game.v;
   game.v = new VehicleState(kind, x, z, heading);
@@ -448,6 +450,7 @@ async function begin(lat, lon, heading, kind, { snap = false, teleport = false, 
   });
   let p = world.toLocal(lat, lon);
   if (!world.isReady(p.x, p.z)) { overlay(`<div class="card"><h2>The map didn't load</h2><p>Check your connection and try again.</p><button class="btn primary" onclick="location.reload()">Try again</button></div>`); return; }
+  if (kind === 'skier' && !game.ski) kind = VEHICLES[game.skiPrev]?.terrain === 'land' ? game.skiPrev : 'car'; // (a skier only exists at a ski area)
   if (VEHICLES[kind].terrain === 'water' && !VEHICLES[kind].amphibious && !world.isWater(p.x, p.z)) kind = 'car';
   if (snap || (VEHICLES[kind].terrain !== 'water' && world.isWater(p.x, p.z))) {
     const r = findRoadNear(p.x, p.z, 1500);
@@ -538,6 +541,8 @@ $('#b-radio').onclick = () => radioNext();
 $('#b-guess').onclick = () => openGuess();
 $('#b-trip').onclick = () => { if (game.nearStop) openTripPlanner(game.nearStop); };
 $('#b-auto').onclick = () => toggleAutopilot();
+$('#b-ski').onclick = () => { if (game.ski) endSki(true); else if (game.skiOffer) openSkiCard(game.skiOffer); };
+$('#b-lift').onclick = () => liftButton();
 $('#b-sv').onclick = () => openStreetView();
 // ---------- street view: photos of where you are (Mapillary, else a Google Street View link) ----------
 let streetView = null;
@@ -556,11 +561,11 @@ function honk() {
   // real recordings: an air horn for the truck and pickup, a ship's horn for the boats, a car horn for the rest
   const HORN = { truck: ['horn-truck', 1], pickup: ['horn-truck', 1.12], boat: ['horn-ship', 1.05], jetski: ['horn-ship', 1.5], demon: ['horn', 1.08], moto: ['horn', 1.22], solar: ['horn', 1.3] };
   const [clip, pitch] = HORN[game.v.kind] || ['horn', 1];
-  ({ hawk: () => sound.screech(), bike: () => sound.bell(), dog: () => sound.bark(), duck: () => sound.quack(), cart: () => sound.bell(), para: () => sound.bell() }[game.v.kind] || (() => sound.horn(pitch, clip)))();
+  ({ hawk: () => sound.screech(), bike: () => sound.bell(), dog: () => sound.bark(), duck: () => sound.quack(), cart: () => sound.bell(), skier: () => sound.tone([392, 523, 659, 784], 0.13, 'triangle', 0.14), para: () => sound.bell() }[game.v.kind] || (() => sound.horn(pitch, clip)))();
   input.rumble(0.15, 0.3, 90);
 }
 $('#b-horn').onclick = () => { userGesture(); honk(); };
-const HORN_ICON = { dog: '🐕', duck: '🦆', hawk: '🦅', bike: '🔔', cart: '🔔' };
+const HORN_ICON = { dog: '🐕', duck: '🦆', hawk: '🦅', bike: '🔔', cart: '🔔', skier: '🙌' };
 
 // ---------- a hidden developer unlock ----------
 // Seven quick taps on the speed while stopped open an unlabelled box; the right phrase unlocks every
@@ -588,9 +593,11 @@ $('#speed').addEventListener('pointerdown', () => {
     if (h !== UNLOCK_HASH) return; // a wrong phrase just closes the box
     for (const k of VEHICLE_ORDER) profile.unlocked[k] = true;
     profile.coins += 10000; profile.random.uses = []; profile.random.unlimited = true; profile.dev = true;
-    profile.settings.noDamage = !profile.settings.noDamage; cheats.noDamage = profile.settings.noDamage;
-    if (cheats.noDamage) { game.v.damage = 0; game.dmgShown = 0; repairLook(game.model); }
-    const extra = cheats.noDamage ? ' 🛡️ No-damage mode on: nothing gets wrecked.' : ' 🛡️ No-damage mode off.';
+    // unlocked mode (the user, 2026-12-03): everything available, no damage, no limits. Not a toggle any more
+    profile.settings.noDamage = true; cheats.noDamage = true; cheats.noLimits = true;
+    for (const k of Object.keys(profile.damage || {})) profile.damage[k] = 0;
+    if (game.v) { game.v.damage = 0; game.dmgShown = 0; repairLook(game.model); if (game.v.spec.fuel) game.v.fuel = game.v.spec.fuel; }
+    const extra = ' 🛡️ No damage, no speed limits, no fuel used.';
     save(true); refreshHud(); sound.chime();
     toast(`🔓 Everything unlocked: all vehicles, +10,000 coins, unlimited random placements.${extra}`, { ms: 6500 });
   };
@@ -2316,7 +2323,7 @@ function updateModel(dt, v = game.v, m = game.model, st = game) {
   }
   // suspension: the body follows small changes in the ground smoothly instead of copying every one
   const gy = v.y;
-  if (st.visY == null || !v.grounded || v.spec.terrain !== 'land' || Math.abs(gy - st.visY) > 1.5) st.visY = gy;
+  if (st.visY == null || !v.grounded || v.spec.terrain !== 'land' || Math.abs(gy - st.visY) > 1.5 || (st === game && (game.elevator || game.ski?.ride))) st.visY = gy;
   else st.visY += (gy - st.visY) * Math.min(1, dt * 14);
   m.group.position.set(v.x, st.visY + bob, v.z);
   m.group.rotation.set(0, 0, 0);
@@ -2390,6 +2397,21 @@ function updateModel(dt, v = game.v, m = game.model, st = game) {
     for (const wg of ud.hawkWings) { wg.g.rotation.z = wg.sx * (v.flying && !v.barrel ? flap : v.barrel ? 0.25 : 0.9); wg.g.rotation.y = wg.sx * (tuck ? -1.15 : v.flying ? 0 : -1.2); }
   }
   if (v.kind === 'cart' && Math.abs(v.vf) > 1) m.body.rotation.z = Math.sin(t * 22) * 0.02; // that one wobbly wheel
+  if (ud.skier) { // the skier: crouches into a tuck, leans into carves, sits on the chairlift, tumbles in a wipeout
+    const S = ud.skier, sit = v.riding === 'chair' ? 1 : 0;
+    const crouch = v.riding ? 0 : v.tuck ? 1 : 0.25 + Math.min(0.35, Math.abs(v.roll) * 0.5);
+    st.crouch = (st.crouch ?? 0) + (crouch - (st.crouch ?? 0)) * Math.min(1, dt * 8);
+    st.sit = (st.sit ?? 0) + (sit - (st.sit ?? 0)) * Math.min(1, dt * 6);
+    S.upper.position.y = 1.0 - st.crouch * 0.3 - st.sit * 0.3;
+    S.upper.rotation.x = -st.crouch * 0.6;
+    S.legs.rotation.x = st.sit * 1.4 - st.crouch * 0.15;
+    S.legs.scale.y = 1 - st.crouch * 0.25;
+    S.skis.position.set(0, st.sit * 0.35, -st.sit * 0.7);
+    for (const a of S.arms) a.rotation.x = -0.5 - st.crouch * 0.9 + st.sit * 0.3;
+    m.body.rotation.z = v.wipe > 0 ? (1.8 - v.wipe) * 7 : 0;
+    m.body.position.y = v.wipe > 0 ? -0.5 : 0;
+    m.group.visible = v.riding !== 'gondola';
+  }
   // brake lights
   if (m.tailM) m.tailM.color.set(st.braking ? '#ff2a1a' : sky.night > 0.5 ? '#c02020' : '#7a1010');
   if (m.revM) m.revM.color.set(st.reversing ? '#ffffff' : '#55585c');
@@ -2598,7 +2620,7 @@ function tickSky(v, dt, inp) {
   if (f.loop && N[1] < -0.15 && (S.v * S.v) / tr.loopR < 9.81 * -N[1] * 0.85) { skyFall(v, '💥 Too slow for the loop.', T, R); return; }
   if (f.cork && N[1] < -0.1 && S.v < 12) { skyFall(v, '💥 Too slow for the corkscrew.', T, R); return; }
   if (f.lift && liftY(Date.now()) > 0.6) { skyFall(v, '💥 The lift bridge was up. Time it for when it\'s down.', T, R); return; }
-  if (f.gap && !S.alt) { skyGap(v, T, R); return; }
+  if (f.gap && !S.alt && !(S.landed != null && S.time - S.landed < 0.6)) { skyGap(v, T, R); return; } // (never straight back into the gap just landed over)
   if (!S.alt) {
     const ahead = D > 0 ? tr.len - S.s : S.s, behind = D > 0 ? S.s : tr.len - S.s;
     if (ahead <= 0.3) { skyFinish(v, frameAt(tr, D > 0 ? tr.len : 0, S.i)); return; }
@@ -2638,7 +2660,7 @@ function checkSkyLand(v, dt) {
   if (ch.stunts?.sky !== tr || !tr.gap) { game.skyGap = null; gp.skyEnd(S, false); return; }
   const lx = (v.x - ch.ox) / ch.sx, lz = v.z - ch.oz, sFar = D > 0 ? tr.gap[1] : tr.gap[0];
   let lowest = Infinity;
-  for (let k = 0; k <= 22; k++) {
+  for (let k = 0; k <= 60; k++) { // (up to 90 m past the gap: a fast jump carries a long way)
     const s = sFar + D * (k * 1.5 + 0.5), f = frameAt(tr, s);
     if (f.gap || f.loop || s < 0 || s > tr.len) continue;
     lowest = Math.min(lowest, f.p[1]);
@@ -2647,7 +2669,10 @@ function checkSkyLand(v, dt) {
     if (Math.abs(al) < 1 && Math.abs(w) < SKY_W / 2 && h > -2.2 && h < 3.5) {
       const sp = (v.vx * f.t[0] + v.vy * f.t[1] + v.vz * f.t[2]) * D;
       game.skyGap = null; game.sky = S;
-      Object.assign(S, { s: s + al, i: f.i, v: Math.max(6, sp), w: w * D, wv: 0, alt: false, time: (S.time || 0) + G.air });
+      // land clear of the gap (a landing a little short of the first plank counted as still over the gap, and
+      // the next frame launched you again: stuck, shaking, scoring a gap jump every frame)
+      let s2 = s + al; for (let k = 0; k < 60 && frameAt(tr, s2).gap; k++) s2 += D * 0.5;
+      Object.assign(S, { s: s2, i: f.i, v: Math.max(6, sp), w: w * D, wv: 0, alt: false, time: (S.time || 0) + G.air, landed: (S.time || 0) + G.air });
       sound.burst(0.25, 250, 0.2); game.shake = 0.35;
       stylePop('Gap jump', 200);
       return;
@@ -2807,11 +2832,12 @@ function frame(now) {
   }
   if ((game.limT = (game.limT || 0) + dt) > 0.3) { game.limT = 0; game.roadKmh = v.road ? world.speedLimitAt(v.x, v.z) : null; }
   checkTurnaround(v, sp);
-  const ctx = { world, grip: sky.grip(v.y), wind: windVec(), loadLimit, traffic: traffic.density ? traffic : null, trains: trains.density ? trains : null, draft: game.style.draftOn, night: sky.night, roadLimit: game.roadKmh };
+  const ctx = { world, grip: sky.grip(v.y), wind: windVec(), loadLimit, traffic: traffic.density ? traffic : null, trains: trains.density ? trains : null, draft: game.style.draftOn, night: sky.night, roadLimit: game.roadKmh, ski: game.ski };
   if (v.wet && game.waves) ctx.grip *= Math.max(0.6, 1 - game.waves * 0.12);
   let acc = dt, moved = 0;
   const x0 = v.x, z0 = v.z;
   if (game.elevator) { gp.tickLift(v, dt); acc = 0; } // the drift-track elevator has the wheel
+  else if (game.ski?.ride) { if (game.ski.tickRide(v, dt, inp.throttle > 0.2) === 'done') toast('🎿 Top of the lift. Off you go: steer to carve, hold the gas to tuck.', { ms: 4000 }); acc = 0; } // on the lift
   else if (game.turn?.path) { tickTurnaround(v, dt); acc = 0; } // the quarter-pipe has the wheel
   else if (game.sky) { let a2 = dt; while (a2 > 1e-4 && game.sky) { const h = Math.min(STEP, a2); a2 -= h; tickSky(v, h, inp); } acc = 0; } // on a sky track: the track has the wheel
   while (acc > 1e-4) {
@@ -2852,6 +2878,7 @@ function frame(now) {
   tickFuel();
   tickStyle(dt, inp);
   tickActivity(dt);
+  tickSki(dt);
   tickPassive(dt, moved);
   if (split) tickSplit(dt, ctx);
   updateModel(dt);
@@ -2874,6 +2901,7 @@ function frame(now) {
     updateWeather();
     if ((game.featT = (game.featT || 0) + 1) % 3 === 0) checkUnlocks();
     updatePortal();
+    checkSkiOffer();
   }
   waveT += dt;
   if (waveT > 120) { waveT = 0; updateWaves(); }
@@ -2897,6 +2925,7 @@ function rebase(old) {
   const c = { x: camPos.x, z: camPos.z }; fix(c); camPos.x = c.x; camPos.z = c.z;
   const l = { x: camLook.x, z: camLook.z }; fix(l); camLook.x = l.x; camLook.z = l.z;
   if (game.portal?.placed) updatePortal(); // the portal moves with the new origin straight away
+  if (game.ski) game.ski.rebase(); // the runs and lifts are rebuilt from the map
 }
 
 // ---------- play mode: explorer (the real world, a few stunts) or gamer (stunts everywhere) ----------
@@ -2919,6 +2948,140 @@ function confirmStartOver() {
     <div class="row"><button class="btn" id="keep">Keep my game</button><button class="btn red" id="del">Delete everything and start over</button></div></div>`);
   o.querySelector('#keep').onclick = () => { hideOverlay(); input.enabled = true; };
   o.querySelector('#del').onclick = () => resetProfile();
+}
+
+// ---------- skiing at real ski areas (game/ski.js) ----------
+// Within 10 miles of a ski area with snow up top (or in its season), a button offers a run, like the
+// travel hubs. The skier starts at the top of the highest lift; the lift button takes you back up.
+const SKI_FORCE = DEV && params.has('ski'); // testing: ignore the snow check
+const skiSeen = new Set();
+let skiCheck = { at: -1e9, lat: 0, lon: 0 }, skiBusy = false;
+async function checkSkiOffer() {
+  if (game.ski || skiBusy || game.state !== 'driving' || profile.random.active) return;
+  const now = performance.now();
+  if (game.skiOffer && haversine(game.lat, game.lon, game.skiOffer.a.lat, game.skiOffer.a.lon) > OFFER_M + 800) setSkiOffer(null); // drove away
+  if (now - skiCheck.at < 90000 && haversine(game.lat, game.lon, skiCheck.lat, skiCheck.lon) < 2500) return;
+  skiCheck = { at: now, lat: game.lat, lon: game.lon }; skiBusy = true;
+  try {
+    const list = (await areasNear(game.lat, game.lon)).filter((a) => a.d < OFFER_M);
+    let offer = null;
+    for (const a of list.slice(0, 4)) {
+      const det = await areaDetail(a);
+      if (!det.lifts.length || det.pistes.length < 2) continue; // a real downhill area: lifts and runs
+      const st = await snowStatus(a, det);
+      if (!st.ok && !SKI_FORCE) continue;
+      offer = { a, det, st }; break;
+    }
+    if (offer?.a.id !== game.skiOffer?.a.id) setSkiOffer(offer);
+  } catch (e) { console.warn('ski areas', e); skiCheck.at = performance.now() - 60000; } finally { skiBusy = false; } // (the map service was busy: try again in 30 s)
+}
+function skiName(a) { return a.name || 'A ski area'; }
+function setSkiOffer(o) {
+  game.skiOffer = o;
+  const b = $('#b-ski');
+  if (game.ski) return;
+  b.hidden = !o;
+  if (!o) return;
+  b.innerHTML = `⛷️<span> Ski ${esc(o.a.name ? o.a.name.replace(/ (Ski Area|Ski Resort|Resort|Mountain Resort)$/i, '') : 'here')}</span>`;
+  if (!skiSeen.has(o.a.id)) {
+    skiSeen.add(o.a.id);
+    toast(`⛷️ <b>${esc(skiName(o.a))}</b> is ${fmtDist(haversine(game.lat, game.lon, o.a.lat, o.a.lon))} away, and ${esc(o.st.why)}. Tap <b>Ski</b> to ski down the mountain.`, { ms: 8000 });
+  }
+}
+function openSkiCard(o) {
+  closePanel();
+  input.enabled = false;
+  const ft = (m) => (game.mph ? `${Math.round(m * 3.281).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`);
+  const diffs = {}; for (const p of o.det.pistes) { const c = colourFor(p.diff, o.a.lon); diffs[c.name] = (diffs[c.name] || 0) + 1; }
+  const runs = Object.entries(diffs).map(([n, k]) => `${k} ${n}`).join(', ');
+  const ov = overlay(`<div class="card"><h2>⛷️ ${esc(skiName(o.a))}</h2>
+    <p>${fmtDist(haversine(game.lat, game.lon, o.a.lat, o.a.lon))} away · ${esc(o.st.why)}.</p>
+    <p>Lifts from ${ft(o.st.base)} up to ${ft(o.st.summit)} (${ft(o.st.summit - o.st.base)} vertical) · ${o.det.lifts.length} lift${o.det.lifts.length === 1 ? '' : 's'} · ${o.det.pistes.length} runs (${runs})</p>
+    <p class="note">You start as a skier at the top of the highest lift. Steer to carve (it never wears out), hold the gas to tuck and go faster (up to 200 mph), brake to snowplough, handbrake to skid. The real runs have kickers, slalom gates and obstacles, but you can ski anywhere downhill. At the bottom, ride a real lift back up.</p>
+    <div class="row"><button class="btn" id="sk-no">Not now</button><button class="btn primary" id="sk-go">Ski it</button></div></div>`);
+  ov.querySelector('#sk-no').onclick = () => { hideOverlay(); input.enabled = true; };
+  ov.querySelector('#sk-go').onclick = () => startSki(o);
+}
+async function startSki(o) {
+  hideOverlay(); input.enabled = true;
+  if (game.activity) endActivity(null);
+  stopSplit();
+  storeVehicle();
+  game.skiPrev = game.v && game.v.kind !== 'skier' ? game.v.kind : game.skiPrev || 'car';
+  const ski = new SkiArea(scene, world, o.a, o.det, o.st);
+  ski.onPoints = (what, pts) => stylePop(what, pts);
+  const s0 = ski.startAt();
+  if (game.ski) endSki(false);
+  game.ski = ski;
+  $('#b-ski').hidden = false; $('#b-ski').innerHTML = '🏁<span> Stop skiing</span>';
+  sky.skiLine = (o.st.base ?? 0) - 80;
+  await begin(s0.lat, s0.lon, 0, 'skier', { teleport: true, loading: `Up to the top of ${esc(ski.name)}…` });
+  if (game.ski !== ski || game.v?.kind !== 'skier') return;
+  // step off the top station, facing down the mountain
+  const v = game.v, pts = s0.lift?.pts;
+  if (pts) {
+    const top = s0.end === 0 ? pts[0] : pts.at(-1), prev = s0.end === 0 ? pts[1] : pts.at(-2);
+    const a = world.toLocal(top[0], top[1]), b = world.toLocal(prev[0], prev[1]), d = Math.hypot(a.x - b.x, a.z - b.z) || 1;
+    v.x = a.x + ((a.x - b.x) / d) * 12; v.z = a.z + ((a.z - b.z) / d) * 12; v.init = false;
+  }
+  v.heading = ski.downhill(v.x, v.z) ?? v.heading;
+  game.camSnap = true;
+  toast(`⛷️ <b>Top of ${esc(ski.name)}</b>. Steer to carve, hold the gas to tuck, brake to slow down. Hit the kickers, go through the gates, miss the rocks.`, { ms: 8000 });
+}
+function endSki(respawn = true) {
+  const ski = game.ski; if (!ski) return;
+  game.ski = null; ski.dispose(); sky.skiLine = null;
+  $('#b-lift').hidden = true; game.liftBtn = null;
+  const t = $('#task'); t.classList.remove('side'); if (!game.activity) t.hidden = true;
+  setSkiOffer(null); skiCheck.at = -1e9;
+  if (respawn && game.v?.kind === 'skier') {
+    const v = game.v, kind = VEHICLES[game.skiPrev] && VEHICLES[game.skiPrev].terrain !== 'water' ? game.skiPrev : 'car';
+    const r = findRoadNear(v.x, v.z, 2500);
+    if (r) spawnVehicle(kind, r.px, r.pz, Math.atan2(r.dirX, -r.dirZ)); else spawnVehicle(kind, v.x, v.z, v.heading);
+    game.v.init = false;
+    const s = ski.stats;
+    toast(`🏁 Back in the ${VEHICLES[kind].name.toLowerCase()}. Your day at ${esc(ski.name)}: top speed ${Math.round(s.top * (game.mph ? 2.237 : 3.6))} ${game.mph ? 'mph' : 'km/h'}, ${s.gates} gates, ${s.jumps} jumps${s.runs ? `, ${s.runs} lift ride${s.runs > 1 ? 's' : ''}` : ''}.`, { ms: 7000 });
+  }
+}
+function liftButton() {
+  const ski = game.ski, b = game.liftBtn, v = game.v;
+  if (!ski || !b || ski.ride) return;
+  if (b.ride) { ski.startRide(b.ride); $('#b-lift').hidden = true; game.liftBtn = null; toast(`🚡 Riding ${esc(b.ride.name)}. Hold the gas to speed it up.`, { ms: 4000 }); return; }
+  // stranded: the snowmobile runs you to the bottom of the nearest lift
+  v.x = b.x; v.z = b.z; v.vx = v.vz = 0; v.vf = 0; v.init = false;
+  toast('🛷 The snowmobile drops you at the bottom of the lift.', { ms: 3500 });
+}
+function tickSki(dt) {
+  const ski = game.ski, v = game.v;
+  if (!ski || v.kind !== 'skier') return;
+  ski.update(dt, v);
+  if ((game.skiT = (game.skiT || 0) + dt) < 0.25) return;
+  game.skiT = 0;
+  const sp = Math.hypot(v.vx, v.vz);
+  game.skiStill = sp < 1.5 && !ski.ride ? (game.skiStill || 0) + 0.25 : 0;
+  // the lift button: at a bottom station, ride it; stopped far from any lift, the snowmobile
+  let btn = null;
+  const nl = ski.nearestLift(v.x, v.z);
+  if (!ski.ride && nl) {
+    if (nl.rec && nl.d < 45 && sp < 8) btn = { ride: nl.rec, html: `🚡<span> Ride ${esc(nl.rec.name)}</span>` };
+    else if (nl.d > 150 && game.skiStill > 3) {
+      let x = nl.x, z = nl.z;
+      if (nl.lift) { const ends = [nl.lift.pts[0], nl.lift.pts.at(-1)].map((p) => world.toLocal(p[0], p[1])); const h = ends.map((q) => world.groundAt(q.x, q.z) ?? 1e9); const lo = h[0] <= h[1] ? ends[0] : ends[1]; x = lo.x; z = lo.z; }
+      btn = { x: x + 6, z: z + 6, html: `🛷<span> Snowmobile to the lift (${fmtDist(nl.d)})</span>` };
+    }
+  }
+  const key = btn ? btn.html : null;
+  if (key !== game.liftKey) { game.liftKey = key; const el = $('#b-lift'); el.hidden = !btn; if (btn) el.innerHTML = btn.html; }
+  game.liftBtn = btn;
+  // the panel on the left: where you are on the mountain
+  const t = $('#task');
+  if (game.activity) return;
+  t.hidden = false; t.classList.add('side');
+  const pa = ski.pisteAt(v.x, v.z), col = pa ? colourFor(pa.piste.diff, ski.area.lon) : null;
+  const run = ski.ride ? `🚡 ${esc(ski.ride.rec.name)}` : pa ? `<span style="color:${col.c === '#1c1c1c' ? '#000' : col.c};text-shadow:0 0 2px #fff">◆</span> ${esc(pa.piste.name || `a ${col.name} run`)}` : 'Off-piste';
+  const s = ski.stats, spd = (m) => `${Math.round(m * (game.mph ? 2.237 : 3.6))} ${game.mph ? 'mph' : 'km/h'}`;
+  const html = `<div>⛷️ ${esc(ski.name)}</div><div class="sub">${run}</div><div class="sub">Top ${spd(s.top)} · gates ${s.gates} · jumps ${s.jumps}</div>${nl && !ski.ride ? `<div class="sub">🚡 nearest lift ${fmtDist(nl.d)}</div>` : ''}`;
+  if (html !== game.skiHtml) { game.skiHtml = html; t.innerHTML = html; }
 }
 
 // Nearest journey hubs (bus stop, station, ferry terminal, airport) by type, for the minimap ring.
@@ -3052,6 +3215,7 @@ function markers() {
   const out = [];
   // stunt features nearby: ramps (yellow), kickers (blue), hoops (orange)
   const v0 = game.v;
+  if (game.ski) for (const L of game.ski.liftsBuilt) { const b = L.path[0]; out.push({ x: b.x, z: b.z, color: '#b77cff', size: 7 }); } // the lifts' bottom stations
   for (const ch of world.readyChunks()) {
     const st = ch.stunts;
     if (!st || Math.abs(ch.ox - v0.x) > ch.half + 500 || Math.abs(ch.oz - v0.z) > ch.half + 500) continue;
@@ -3106,10 +3270,12 @@ function handleEvent(e) {
     if (e.impact > 3) { breakCombo(); game.style.driftT = 0; game.style.drift = 0; }
     if (e.impact > 3 && game.model) {
       const [fx, fz] = v.fwd(), at = e.at || { x: v.x + fx * v.spec.radius, z: v.z + fz * v.spec.radius, nx: -fx, nz: -fz, y: v.y };
-      if (v.spec.terrain === 'land' && v.kind !== 'dog') debris.sparks(at.x, (at.y ?? v.y) + 0.5, at.z, at.nx, at.nz, e.impact);
+      if (v.kind === 'skier') smoke.puff(v.x, v.y + 0.5, v.z, { color: '#ffffff', size: 2.2, rise: 0.6, life: 1.2, opacity: 0.8, spread: 2 }); // a cloud of snow
+      else if (v.spec.terrain === 'land' && v.kind !== 'dog') debris.sparks(at.x, (at.y ?? v.y) + 0.5, at.z, at.nx, at.nz, e.impact);
     }
     // no-damage mode: walls, signs, trees and other cars still take the hit; your vehicle doesn't
-    if (e.impact > 3 && game.model && !cheats.noDamage) {
+    if (e.cause === 'wipeout') { const W = { rock: 'a rock', snowman: 'a snowman', pylon: 'a lift pylon', wall: 'a building', landing: 'that landing', tree: 'a tree' }; sidePop(`💥 <b>Wipeout!</b><br><span class="dim">${W[e.why] || 'down you go'}</span>`, 'note', 2200); }
+    if (e.impact > 3 && game.model && !cheats.noDamage && v.kind !== 'skier') {
       const [fx, fz] = v.fwd();
       dent(game.model, e.impact); if (e.impact > 7) dent(game.model, e.impact * 0.7); if (e.impact > 12) dent(game.model, e.impact * 0.5);
       flashHit(game.model, Math.min(1, e.impact / 10));
@@ -3198,6 +3364,12 @@ function tickTrees(dt) {
   const gamer = world.stuntMode === 'gamer';
   const fell = gamer && sp > 9 && v.spec.mass >= 0.9;
   if (!treeHits.hit(ch, h, v.vx, v.vz, fell)) return;
+  if (v.kind === 'skier') { // a skier into a tree: a wipeout, and the tree is fine
+    const tx = ch.ox + h.x * ch.sx, tz = ch.oz + h.z, dx = v.x - tx, dz = v.z - tz, d = Math.hypot(dx, dz) || 1;
+    v.x = tx + (dx / d) * (h.r + r + 0.1); v.z = tz + (dz / d) * (h.r + r + 0.1);
+    if (sp > 6 && !(v.wipe > 0)) { v.wipe = 1.8; v.vx *= 0.3; v.vz *= 0.3; handleEvent({ type: 'crash', impact: Math.min(14, 4 + sp * 0.2), cause: 'wipeout', why: 'tree' }); } else { v.vx *= 0.3; v.vz *= 0.3; }
+    return;
+  }
   const tx = ch.ox + h.x * ch.sx, tz = ch.oz + h.z;
   const keep = fell ? 0.55 : v.spec.mass >= 1.5 ? 0.45 : 0.3;
   v.vx *= keep; v.vz *= keep; v.vf *= keep;
@@ -3253,14 +3425,14 @@ function tickStyle(dt, inp) {
     s.driftT += dt; s.drift += (v.slip + 1) * dt * 14;
     // a drift of a few seconds is free; hold one past 5 s and the tyres overheat and wear (so endless
     // drifting for points costs you)
-    if (s.driftT > 5 && !cheats.noDamage && !gp.onDrift()) { // (on a drift track, drift as long as you like)
+    if (s.driftT > 5 && !cheats.noDamage && !gp.onDrift() && v.kind !== 'skier') { // (on a drift track, drift as long as you like)
       v.damage = Math.min(100, v.damage + dt * 4);
       grime(game.model, v.damage);
       if (!game.tyreWarned) { game.tyreWarned = true; toast('🛞 Tyres overheating: long drifts wear them out.', { ms: 3500 }); }
     }
-    if (s.driftT > 0.6) $('#style').innerHTML = `<div class="live">Drift ${s.driftT.toFixed(1)}s · ${Math.round(s.drift * s.combo)}</div>`;
+    if (s.driftT > 0.6) $('#style').innerHTML = `<div class="live">${v.kind === 'skier' ? 'Carve' : 'Drift'} ${s.driftT.toFixed(1)}s · ${Math.round(s.drift * s.combo)}</div>`;
   } else {
-    if (s.driftT > 1.2) { profile.stats.drift += s.driftT; stylePop(`Drift ${s.driftT.toFixed(1)}s`, Math.round(s.drift)); }
+    if (s.driftT > 1.2) { profile.stats.drift += s.driftT; stylePop(`${v.kind === 'skier' ? 'Carve' : 'Drift'} ${s.driftT.toFixed(1)}s`, Math.round(s.drift)); }
     else if ($('#style .live')) $('#style').innerHTML = ''; // a drift that ended short (or in a crash) leaves no stale score
     s.driftT = 0; s.drift = 0;
   }
@@ -3273,10 +3445,11 @@ function tickStyle(dt, inp) {
 const ATTRIB = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL), tiles by <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>. Elevation: AWS Terrain Tiles (Mapzen). Weather &amp; waves: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0). Places: Nominatim. Postcards: Wikipedia / Wikimedia Commons (free licences). Street photos: <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> contributors (CC BY-SA 4.0). Aircraft: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL). Earthquakes: <a href="https://earthquake.usgs.gov" target="_blank" rel="noopener">USGS</a>. Sounds (trimmed), via Wikimedia Commons: car horn by 15HPanska_Ruttner_Jan (CC0), truck horn from a city bus by Work With Sounds / Technical Museum of Slovenia (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), ship horn by Tvabutzku1234 (CC0) and dog bark by Amada44 (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>); red-tailed hawk by freesound_community via Pixabay.';
 
 // ---------- boot ----------
-if (DEV) window.__er = { gp, game, world, renderer, scene, camera, traffic, trains, live, skyTrack: { check: (v, px, pz) => checkSkyEntry(v, px, pz), tick: (v, dt, i) => tickSky(v, dt, i) }, sky, profile, input, radio, sound, camCtl, wake, debris, openStreetView, get streetView() { return streetView; }, get turn() { return game.turn; }, startSkydive, toggleAutopilot, frameBudget, cheats, get split() { return split; }, startSplit, stopSplit, dbg: { get coinAcc() { return coinAcc; }, get coinT() { return coinT; }, get coneAcc() { return coneAcc; } } };
+if (DEV) window.__er = { startSki: (o) => startSki(o), gp, game, world, renderer, scene, camera, traffic, trains, live, skyTrack: { check: (v, px, pz) => checkSkyEntry(v, px, pz), tick: (v, dt, i) => tickSky(v, dt, i) }, sky, profile, input, radio, sound, camCtl, wake, debris, openStreetView, get streetView() { return streetView; }, get turn() { return game.turn; }, startSkydive, toggleAutopilot, frameBudget, cheats, get split() { return split; }, startSplit, stopSplit, dbg: { get coinAcc() { return coinAcc; }, get coinT() { return coinT; }, get coneAcc() { return coneAcc; } } };
 pruneRaces();
 world.stuntMode = profile.settings.mode || 'explorer';
-cheats.noDamage = !!profile.settings.noDamage;
+cheats.noDamage = !!profile.settings.noDamage || !!profile.dev; // unlocked mode: no damage, no limits
+cheats.noLimits = !!profile.dev;
 // the unlock-all phrase covers vehicles added after it was entered (the hawk in 1.4)
 if (profile.dev) for (const k of VEHICLE_ORDER) if (!profile.unlocked[k]) { profile.unlocked[k] = true; save(); }
 document.body.dataset.mode = world.stuntMode;

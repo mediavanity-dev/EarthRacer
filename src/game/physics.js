@@ -3,6 +3,7 @@
 // Positions are scene coordinates (x east, z south). Heading 0 = north, positive = clockwise.
 
 import { VEHICLES, SPEED_CAP } from './vehicles.js';
+import { stepSki } from './ski.js';
 
 const G = 9.81;
 const DIVE_TOP = 98.3; // the hawk in a dive: 220 mph (a real red-tail stoops at well over 100)
@@ -26,7 +27,7 @@ const HITBOX = {
 const LENGTH = { bike: 1.7, car: 4.3, truck: 9.4, boat: 6, pickup: 5.3, moto: 2.1, dog: 1.3, cart: 1, duck: 3.4, para: 2, glider: 2, solar: 2.6, jetski: 3, demon: 4.5 };
 
 // Switched on by the hidden no-damage unlock: knocks still happen (sparks, sounds), but nothing breaks.
-export const cheats = { noDamage: false };
+export const cheats = { noDamage: false, noLimits: false }; // noLimits: unlocked mode (no posted limits, no fuel used)
 
 // roughly how tall each vehicle is (m): for decks too low to drive under
 const TALL = { truck: 3.6, pickup: 2, car: 1.5, demon: 1.3, cart: 1.4, bike: 1.8, moto: 1.5, dog: 1.0, duck: 2.6, solar: 1.4 };
@@ -68,6 +69,7 @@ export class VehicleState {
     const s = this.spec, w = ctx.world;
     if (!this.init) { this.settle(w); this.init = true; }
     if (s.terrain === 'air') return this.stepAir(dt, input, ctx, ev);
+    if (s.ski) return stepSki(this, dt, input, ctx, ev);
     let [fx, fz] = this.fwd();
     let rx = -fz, rz = fx; // right of forward
     let vf = this.vx * fx + this.vz * fz, vr = this.vx * rx + this.vz * rz;
@@ -78,7 +80,7 @@ export class VehicleState {
     // on a drift track's deck: no limits and no road below counts, so every vehicle can reach its top speed
     const dk = !wet && w.deckAt ? w.deckAt(this.x, this.z) : null, onDeck = !!dk && Math.abs(dk.y - this.y) < 2.5;
     // the speed cap: a posted limit + 20 mph where the map gives one (never past 100 mph), else the usual SPEED_CAP
-    const cap = s.noLimit || onDeck ? s.top : ctx.roadLimit && this.road ? Math.min(SPEED_CAP, Math.max(11.1, ctx.roadLimit / 3.6 + 8.94)) : SPEED_CAP; // the Speed Demon ignores limits
+    const cap = s.noLimit || onDeck || cheats.noLimits ? s.top : ctx.roadLimit && this.road ? Math.min(SPEED_CAP, Math.max(11.1, ctx.roadLimit / 3.6 + 8.94)) : SPEED_CAP; // the Speed Demon ignores limits
     let surfGrip = 1, surfTop = s.top, drag = 0.0;
     if (wet) {
       this.surface = 'water'; this.road = null;
@@ -317,7 +319,7 @@ export class VehicleState {
     this.spin += (nvf / 0.34) * dt;
     const dist = Math.hypot(this.x - px, this.z - pz);
     this.odo = (this.odo || 0) + dist;
-    if (s.fuel && this.fuel > 0) this.fuel = Math.max(0, this.fuel - (dist / 1000) * s.use * (t > 0 ? 1.15 : 0.5));
+    if (s.fuel && this.fuel > 0 && !cheats.noLimits) this.fuel = Math.max(0, this.fuel - (dist / 1000) * s.use * (t > 0 ? 1.15 : 0.5));
     // engine note: gears by speed band
     const bands = this.kind === 'truck' ? [0, 4, 8, 13, 18, 23, 30] : this.kind === 'demon' ? [0, 12, 22, 33, 46, 62, 95] : this.kind === 'car' || this.kind === 'pickup' ? [0, 7, 13, 19, 26, 34, 60] : this.kind === 'moto' ? [0, 9, 16, 23, 30, 60] : [0, 60];
     const v = Math.abs(nvf);
@@ -410,7 +412,7 @@ export class VehicleState {
     }
     const dist = Math.hypot(this.x - px, this.z - pz);
     this.odo = (this.odo || 0) + dist;
-    if (this.fuel > 0 && (this.flying || t > 0)) this.fuel = Math.max(0, this.fuel - (dist / 1000) * s.use * (0.5 + t));
+    if (this.fuel > 0 && (this.flying || t > 0) && !cheats.noLimits) this.fuel = Math.max(0, this.fuel - (dist / 1000) * s.use * (0.5 + t));
     this.grounded = !this.flying;
     this.surface = this.flying ? 'air' : 'offroad';
     this.slip = 0;

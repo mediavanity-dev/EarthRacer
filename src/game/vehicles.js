@@ -92,6 +92,11 @@ export const VEHICLES = {
     about: 'Flies at up to 100 mph (160 km/h) and climbs a kilometre above the ground. Flap (gas) to climb, let go to glide down, hold the brake to dive like a stone, up to 220 mph (354 km/h). Takes off from anywhere and screeches on the horn.',
     unlock: { what: 'Take off 20 times in the paramotor or hang glider', key: 'flights', n: 20 },
   },
+  skier: {
+    name: 'Skier', icon: '⛷️', top: 89.4, accel: 2, brake: 5, grip: 6, wheelbase: 1.6, steer: 0.6, radius: 0.5,
+    fuel: 0, use: 0, terrain: 'land', ski: true, noLimit: true, offroadTop: 89.4, sound: 'skier', camDist: 5.2, camH: 2.1, mass: 0.1, tough: 0,
+    about: 'Only at ski areas: carve down the real mountain at up to 200 mph, then ride the real lift back up.',
+  },
   solar: {
     name: 'Solar buggy', icon: '☀️', top: 44.7, accel: 2.4, brake: 6, grip: 8, wheelbase: 1.9, steer: 0.6, radius: 1.1,
     fuel: 0, use: 0, terrain: 'land', offroadK: 0.8, offroadTop: 8, sound: 'solar', camDist: 6.5, camH: 2.6, mass: 0.4, tough: 1.2, solar: true, always: true,
@@ -275,6 +280,31 @@ export function buildModel(kind, color = '#d23a2e') {
     const wings = [];
     for (const sx of [-1, 1]) { const wg = new THREE.Group(); wg.position.set(sx * 1.25, 0.9, 0.2); const f = box(1.3, 0.12, 1.1, yellow, sx * 0.6, 0, 0); wg.add(f); wg.visible = false; body.add(wg); wings.push({ g: wg, sx }); }
     group.userData.wings = wings;
+  } else if (kind === 'skier') {
+    // a skier: skis, boots, legs, a jacket in the paint colour, helmet and goggles, poles. The upper body
+    // is its own group (it crouches into a tuck and sits on the chairlift); the legs bend
+    const pants = lam('#22303f'), skin = lam('#d7a985'), helmet = lam('#f2f2f2'), goggle = lam('#ff9f1a'), skiM = lam('#e0312b'), poleM = lam('#c9ccd0');
+    const skis = new THREE.Group(); body.add(skis);
+    for (const sx of [-0.14, 0.14]) {
+      skis.add(box(0.09, 0.03, 1.75, skiM, sx, 0.03, 0));
+      skis.add(box(0.09, 0.03, 0.22, skiM, sx, 0.08, -0.92).rotateX(0.5));
+      skis.add(box(0.13, 0.2, 0.3, dark, sx, 0.14, 0.02));
+    }
+    const legs = new THREE.Group(); legs.position.y = 0.22; body.add(legs);
+    for (const sx of [-0.14, 0.14]) legs.add(box(0.15, 0.82, 0.18, pants, sx, 0.41, 0));
+    const upper = new THREE.Group(); upper.position.y = 1.0; body.add(upper);
+    upper.add(box(0.42, 0.62, 0.27, paint, 0, 0.32, 0));
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), skin); head.position.set(0, 0.78, 0); upper.add(head);
+    const hel = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8, 0, Math.PI * 2, 0, Math.PI / 1.8), helmet); hel.position.set(0, 0.8, 0.01); upper.add(hel);
+    upper.add(box(0.24, 0.07, 0.04, goggle, 0, 0.8, -0.13));
+    const arms = [];
+    for (const sx of [-1, 1]) {
+      const arm = new THREE.Group(); arm.position.set(sx * 0.25, 0.55, 0);
+      arm.add(box(0.11, 0.5, 0.11, paint, 0, -0.25, 0));
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.15, 5), poleM); pole.position.set(0, -0.55, 0.25); pole.rotation.x = 0.6; arm.add(pole);
+      arm.rotation.x = -0.5; upper.add(arm); arms.push(arm);
+    }
+    group.userData.skier = { upper, legs, arms, skis };
   } else if (kind === 'hawk') {
     // a big red-tailed hawk (giant, like the duck, so you can see it): brown back, pale front, a fanned
     // red tail, hooked yellow beak; the wings are their own groups so they can flap and fold

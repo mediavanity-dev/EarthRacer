@@ -67,7 +67,7 @@ export class Sky {
     const kind = w?.kind || 'clear';
     const cloud = w ? w.cloud : 0.2;
     const raining = kind === 'rain' || kind === 'drizzle' || kind === 'storm';
-    const snowing = kind === 'snow';
+    const snowing = kind === 'snow' || !!this.skiLine; // (skiing: a light snowfall on the mountain)
     const fogW = kind === 'fog';
     // colours
     const dusk = smooth(-6, 0, alt) * (1 - smooth(4, 14, alt));
@@ -93,7 +93,7 @@ export class Sky {
     const wetTarget = raining ? 1 : (w && w.precip > 0) ? 0.6 : 0;
     this.wet += (wetTarget - this.wet) * Math.min(1, dt * 0.5);
     env.uWet.value = this.wet;
-    env.uSnow.value = w && (snowing || w.snowDepth > 0.02) ? Math.min(1, 0.4 + (w.snowDepth || 0) * 4) : 0;
+    env.uSnow.value = this.skiLine ? 0.7 : w && (snowing || w.snowDepth > 0.02) ? Math.min(1, 0.4 + (w.snowDepth || 0) * 4) : 0;
     env.uWind.value = w ? Math.min(1.5, w.wind / 30) : 0.3;
     env.uTime.value += dt;
     // falling rain/snow around the camera
@@ -131,7 +131,7 @@ export class Sky {
         this.snow.position.set(camera.position.x, camera.position.y - 15, camera.position.z);
       }
     }
-    env.uSnowLine.value = snowLineFor(lat, t, w);
+    env.uSnowLine.value = this.skiLine ?? snowLineFor(lat, t, w); // skiing: snow down to below the base of the lifts
     return { night: this.night, raining, snowing, fog: fogW };
   }
 
