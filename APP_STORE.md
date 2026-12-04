@@ -80,3 +80,4 @@ Wikimedia Commons (free licences only). Nothing about the player is sent anywher
   Connect, never into this public repo. Bump `MARKETING_VERSION` to 1.2 once 1.1 is approved.
 - App Review contact is typed in App Store Connect (not kept in the repo).
 
+- 2026-12-04: version bumped to **1.5** while 1.4 (build 44) waits for review: skiing, the sky-track gap freeze fix, drift-wall and hawk changes, unlocked mode always no damage/no limits, the cruise sea view, Abandon ship, wrapping seatback tiles. TestFlight build started for the user's phone test.
