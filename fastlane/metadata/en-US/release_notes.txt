@@ -1,19 +1,22 @@
-New in Gamer mode
-• Tile cards: every map area lists what there is to do there. Do it all to claim the area, and it shows gold on your minimap.
-• Drift tracks: now and then a circuit hangs 150 m up in the sky. Ride the car elevator up, drift as much as you like, and lap it without touching a barrier for the top score. Hit a barrier too hard and you go through it.
-• Sky tracks have gaps to jump, forks, corkscrews and lift bridges. Win bronze, silver or gold, race your own ghost, try each track's daily twist, and chain tracks together for a multiplier.
-• Hot deliveries against a clock that only tops up at checkpoints.
-• Tag the golden car in the traffic, and stop the getaway van before it escapes.
-• Beat trains over level crossings, set lap records on real roundabouts, race to the summit flag on the highest road around, stop dead in parking boxes, bowl a strike, land on the bullseye off the launch ramp, and ride the wall of death.
-• Speed cameras pay most when you pass right on the limit.
-• 15 new feats.
+Skiing
+• Near a real ski area, when there's snow up top or it's the season, a Ski button offers a run. Start at the top of the highest lift and carve down its pistes at up to 200 mph, through gates and over kickers, or ride off-piste anywhere. Ride its lifts back up.
 
-New vehicles and changes
-• The hawk: up to 100 mph, a kilometre high, and a dive like a stone.
-• The motorcycle now ignores speed limits, up to 200 mph.
-• The dog swims slowly once it's in the water.
+Gamer mode
+• A neon city: every building gets its own bold colour and glowing neon floor lines, and at night the streets light up.
+• Drift tracks are laid out like real circuits, with hairpins, esses and chicanes. Half of them are downhill runs back to the ground. The barriers are twice as tall and much tougher.
+• Every ramp and kicker now jumps both ways.
+
+Vehicles
+• The hawk dives at up to 220 mph and screeches with a real red-tailed hawk recording.
+• Land and water vehicles top out at 100 mph, and you can go 20 mph over the posted limit.
+• Faster reverse.
+
+Cruises
+• Out on deck you see open sea, with coasts and islands going by, under the real sky.
+• Abandon ship: a lifeboat takes you to the nearest shore. Before it sails, you can just leave the ship.
+• Seatback game tiles fit a phone screen.
 
 Better
-• Buildings on slopes are never half buried.
-• Roads and paths follow the ground instead of floating over dips. Raised boardwalks and footbridges have railings, and you can't drive under a low one.
-• You can drive over railway bridges.
+• A steadier follow camera: walls between you and the camera turn see-through.
+• Buildings stop you only up to their real roof, so you can skim just over the top.
+• Fixed a freeze when landing just short of a sky track after a gap.
