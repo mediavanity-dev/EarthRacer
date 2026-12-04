@@ -12,6 +12,7 @@ export const env = {
   uWet: { value: 0 },   // 0..1
   uNight: { value: 0 }, // 0..1
   uSnowLine: { value: 1e5 }, // ground above this height (m) lies under snow
+  uGamer: { value: 0 }, // 0..1: gamer mode's neon city (eased in and out)
 };
 
 function hook(material, key, { vertex, fragment, after = '#include <map_fragment>' }) {
@@ -96,7 +97,7 @@ export const buildingMat = new THREE.MeshLambertMaterial({ vertexColors: true, s
 buildingMat.onBeforeCompile = (shader) => {
   Object.assign(shader.uniforms, env);
   shader.vertexShader = 'attribute vec2 aB; varying vec3 vWP; varying vec3 vON; varying vec2 vB;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vON = normal; vB = aB;');
-  shader.fragmentShader = 'uniform float uNight; uniform float uSnow; uniform vec3 uCamP; uniform vec3 uCarP; uniform float uCut; varying vec3 vWP; varying vec3 vON; varying vec2 vB;\nfloat hsh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n' + shader.fragmentShader
+  shader.fragmentShader = 'uniform float uNight; uniform float uSnow; uniform float uGamer; uniform vec3 uCamP; uniform vec3 uCarP; uniform float uCut; varying vec3 vWP; varying vec3 vON; varying vec2 vB;\nfloat hsh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n' + shader.fragmentShader
     .replace('#include <color_fragment>', `#include <color_fragment>
       // the follow camera looks through any wall between it and the vehicle (instead of pulling in)
       if (uCut > 0.5) {
@@ -105,7 +106,7 @@ buildingMat.onBeforeCompile = (shader) => {
       }
       // window styles: 1 house, 2 shopfront with floors above, 3 glass tower, 4 industrial shed, 5 flats,
       // 6 offices (ribbon glazing), 7 civic (tall windows), 8 tank (ribbed, no windows); tint 1-2 shutters, 3 Paris grey-blue, 5-9 sign colour
-      float st = mod(vB.x, 10.0), tint = floor(vB.x / 10.0 + 0.01);
+      float st = mod(vB.x, 10.0), tint = floor(mod(vB.x, 100.0) / 10.0 + 0.01), bNo = floor(vB.x / 100.0 + 0.01);
       float s1 = step(0.5, st) * step(st, 1.5), s2 = step(1.5, st) * step(st, 2.5), s3 = step(2.5, st) * step(st, 3.5);
       float s4 = step(3.5, st) * step(st, 4.5), s5 = step(4.5, st) * step(st, 5.5), s6 = step(5.5, st) * step(st, 6.5), s7 = step(6.5, st) * step(st, 7.5), s8 = step(7.5, st);
       float wallF = (1.0 - step(0.5, abs(vON.y))) * step(0.5, st);
@@ -141,8 +142,24 @@ buildingMat.onBeforeCompile = (shader) => {
       vec3 shutC = tint < 1.5 ? vec3(0.3, 0.45, 0.32) : vec3(0.48, 0.34, 0.22);
       diffuseColor.rgb = mix(diffuseColor.rgb, shutC, shut * 0.9);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnow * step(0.5, abs(vON.y)) * 0.8);
-      float lit = win * step(shopF > 0.5 ? 0.3 : s6 > 0.5 ? 0.45 : 0.62, hsh(cell + floor(vWP.xz / 40.0))) * uNight;`)
-    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.0, 0.82, 0.5) * lit * 0.85;');
+      float lit = win * step(shopF > 0.5 ? 0.3 : s6 > 0.5 ? 0.45 : 0.62, hsh(cell + floor(vWP.xz / 40.0))) * uNight;
+      // gamer mode (the user, 2026-12-04): a neon city. Each building gets a bold candy colour, its floors
+      // are traced in glowing neon lines and its windows glow; roofs go dark. Only a few sums in this shader,
+      // which every building already uses: no extra geometry or draw calls.
+      vec3 neon = vec3(0.0); float glow = 0.0;
+      if (uGamer > 0.001) {
+        float hb = fract((bNo + floor(vB.y * 0.5) * 5.0) * 0.6180339); // one colour per building (base height and style), stable on every GPU
+        vec3 candy = 0.5 + 0.5 * cos(6.2832 * (hb + vec3(0.0, 0.33, 0.67)));
+        neon = 0.5 + 0.5 * cos(6.2832 * (hb + 0.5 + vec3(0.0, 0.33, 0.67)));
+        neon = normalize(neon + 0.05) * 1.2;
+        float roof = step(0.5, abs(vON.y));
+        vec3 wallC = candy * 0.8 + 0.12;
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(wallC, vec3(0.1, 0.08, 0.16), roof), uGamer * 0.8);
+        float line = wallF * step(0.4, rel) * (1.0 - step(0.07, f.y));
+        glow = (line + win * 0.55) * uGamer * (0.45 + 0.75 * uNight);
+        diffuseColor.rgb = mix(diffuseColor.rgb, neon, min(1.0, line * uGamer));
+      }`)
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.0, 0.82, 0.5) * lit * 0.85 * (1.0 - uGamer) + neon * glow;');
 };
 buildingMat.customProgramCacheKey = () => 'er-building';
 

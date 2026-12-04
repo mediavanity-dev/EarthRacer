@@ -570,7 +570,8 @@ $('#b-horn').onclick = () => { userGesture(); honk(); };
 const HORN_ICON = { dog: '🐕', duck: '🦆', hawk: '🦅', bike: '🔔', cart: '🔔', skier: '🙌' };
 
 // ---------- a hidden developer unlock ----------
-// Seven quick taps on the speed while stopped open an unlabelled box; the right phrase unlocks every
+// Seven quick taps anywhere on the game view (the user, 2026-12-04; it was the speed readout while stopped)
+// open an unlabelled box; the right phrase unlocks every
 // vehicle, tops up coins, makes random placements unlimited and toggles no-damage mode. Only a hash
 // of the phrase is in the code (the repo is public).
 const UNLOCK_HASH = '70136d52dd9119ae293897bbfc35454bca1896ba81c70aeb5cf10de1c290bd47';
@@ -579,10 +580,12 @@ async function sha256(text) {
   return ''; // no WebCrypto: no unlock
 }
 let devTaps = [];
-$('#speed').addEventListener('pointerdown', () => {
-  if (game.state !== 'driving' || Math.abs(game.v?.vf || 0) > 1) { devTaps = []; return; }
+canvas.addEventListener('pointerdown', (e) => {
+  if (game.state !== 'driving' || !e.isPrimary) { devTaps = []; return; }
+  // quick taps: each within 0.6 s of the last (a drag or pinch on the view isn't a run of taps)
   const now = Date.now();
-  devTaps = devTaps.filter((t) => now - t < 4000); devTaps.push(now);
+  if (devTaps.length && now - devTaps[devTaps.length - 1] > 600) devTaps = [];
+  devTaps.push(now);
   if (devTaps.length < 7) return;
   devTaps = [];
   input.enabled = false;
@@ -2954,6 +2957,7 @@ function frame(now) {
   sound.update(v, { rain: env.raining ? 1 : 0 });
   hudFrame();
   mapT += dt;
+  { const g = world.stuntMode === 'gamer' ? 1 : 0; shaderEnv.uGamer.value += (g - shaderEnv.uGamer.value) * Math.min(1, dt * 1.5); } // the neon city fades in and out
   if (mapT > 0.12) { mapT = 0; drawMinimap($('#minimap'), world, v, markers(), { claimed: (profile.settings.mode || 'explorer') === 'gamer' ? gp.claimed() : null, hideFuel: false, hubs: nearestHubs(), mph: game.mph, portal: game.portal?.pos || null, odo: odoText(v) }); }
   saveT += dt;
   if (saveT > 1) {

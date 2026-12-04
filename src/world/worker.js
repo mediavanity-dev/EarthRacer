@@ -217,6 +217,7 @@ async function build({ x, y, opts }) {
   // Per-vertex "aB" = [window style, ground height] for the building shader:
   //   style 0 none (roofs, gables), 1 house, 2 apartments/shops, 3 glass tower, 4 warehouse;
   //   + 10 x tint (0 dark glass, 1 green shutters, 2 brown shutters, 3 grey-blue Paris windows)
+  //   + 100 x a number 0-15 per building (gamer mode's neon city gives each building its own colour)
   const style = regionStyle(opts.region || 'generic');
   const pal = (list, v) => hexRgb(list[Math.floor(v * list.length) % list.length]) || [0.85, 0.83, 0.8];
   const pos = [], nrm = [], col = [], win = [];
@@ -227,8 +228,9 @@ async function build({ x, y, opts }) {
     pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
     nrm.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
     col.push(...cl, ...cb, ...cc);
-    win.push(ws, wb, ws, wb, ws, wb);
+    const w2 = ws + bNo * 100; win.push(w2, wb, w2, wb, w2, wb);
   };
+  let bNo = 0;
   const footprints = [];
   const uses = {}; // how many buildings got each use (for checking)
   const fpPts = [], fpIdx = [], fpTop = [];
@@ -258,6 +260,7 @@ async function build({ x, y, opts }) {
   };
   for (const bd of fabric.buildings) {
     const outer = bd.rings[0];
+    bNo = (bNo + 7) % 16;
     let ground = Infinity, cx = 0, cy = 0;
     for (const [px, py] of outer) { ground = Math.min(ground, H(px, py)); cx += px; cy += py; }
     cx /= outer.length; cy /= outer.length;
