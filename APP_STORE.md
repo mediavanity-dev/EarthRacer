@@ -82,3 +82,4 @@ Wikimedia Commons (free licences only). Nothing about the player is sent anywher
 
 - 2026-12-04: version bumped to **1.5** while 1.4 (build 44) waits for review: skiing, the sky-track gap freeze fix, drift-wall and hawk changes, unlocked mode always no damage/no limits, the cruise sea view, Abandon ship, wrapping seatback tiles. TestFlight build started for the user's phone test.
 - 2026-12-04: 1.4 found live. Version **1.5** created in App Store Connect by API with build 46, automatic release, What's New from release_notes.txt, review notes' tester sentence updated (7 quick taps on the game view). Waiting for the user's Submit click.
+- 2026-12-04: **1.5 (build 46) submitted** (Claude submitted it through the API at the user's request), Waiting for Review, automatic release.
