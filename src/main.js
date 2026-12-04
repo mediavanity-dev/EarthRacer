@@ -15,6 +15,7 @@ import { MODES, BOARD_RADIUS, CRUISE_PORTS, estimate, newTrip, progress, positio
 import { TripMap } from './ui/tripmap.js';
 import { BADGES, PAINTS, count as featCount } from './game/feats.js';
 import { PlaneView } from './world/planeView.js';
+import { SeaView } from './world/seaView.js';
 import { startGame, GAMES, gamesFor, rivalTarget } from './ui/minigames.js';
 import { profile, save, flush, resetProfile, randomLeft, randomUnlimited, nextWeekReset, RANDOM_PER_WEEK } from './game/profile.js';
 import { fetchWeather, whereIs, searchPlace, waveHeight, postcard, drivingSide, usesMph, flag } from './data/services.js';
@@ -60,6 +61,7 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   if (typeof planeView !== "undefined" && planeView) planeView.setSize(w, h);
+  if (typeof seaView !== "undefined" && seaView) seaView.setSize(w, h);
   // portrait: a short hint to turn the phone, gone after a few seconds
   const want = isTouch && h > w && game.state === 'driving';
   if (want !== rotateWant) {
@@ -1571,6 +1573,7 @@ function tripScreen() {
     ${early ? `<button class="btn" id="toff">Get off here<small id="toffs">Be dropped where the ${m.name.toLowerCase()} has got to by now</small></button>` : ''}
     <h3 class="tg-h">🕹️ Seatback games</h3><div class="row" id="tgame">${gamesFor(t.mode).map(([k, g]) => `<button class="btn" data-g="${k}">${g.icon} ${g.name}<small>Best ${profile.stats[`${k}Best`] || 0}</small></button>`).join('')}</div><p class="note">Play a fellow passenger for fun, or for coins: the higher the stakes, the better they are.</p>
     ${t.mode === 'plane' ? '<button class="quiet-link" id="tbail">Bail out…</button>' : ''}
+    ${t.mode === 'cruise' ? '<button class="quiet-link" id="tboat">Abandon ship…</button>' : ''}
     <div class="attrib">${ATTRIB}</div></div>`);
   const map = new TripMap(o.querySelector('#tmap'), t, m.icon);
   map.draw();
@@ -1641,6 +1644,29 @@ function tripScreen() {
       const where = below.place ? `near ${esc(below.place)}` : `in ${esc(below.country || 'the countryside')}`;
       profile.stats.bailouts = (profile.stats.bailouts || 0) + 1;
       startSkydive({ lat: p.lat, lon: p.lon, alt, bearing: bearingNow(t).b, kind, km: Math.round(t.km * p.f), where });
+    };
+  }
+  const boat = o.querySelector('#tboat');
+  if (boat) {
+    let armed = 0;
+    const label = () => { const f0 = positionAt(t).f; boat.textContent = f0 <= 0 ? 'Leave the ship' : 'Abandon ship…'; boat.hidden = f0 >= 1; };
+    label();
+    boat.onclick = async () => {
+      const p = positionAt(t);
+      if (p.f <= 0) { finishTrip(t.from.lat, t.from.lon, null, '🛳️ You left the ship before it sailed.', 0, 'Walking back down the gangway…'); return; }
+      if (!armed) {
+        armed = Date.now(); boat.classList.add('armed');
+        boat.textContent = 'Really? Tap again: a lifeboat takes you to the nearest shore, and the cruise is over for you.';
+        setTimeout(() => { if (armed && boat.isConnected) { armed = 0; boat.classList.remove('armed'); label(); } }, 5000);
+        return;
+      }
+      boat.disabled = true; boat.textContent = 'Lowering the lifeboat, looking for land…';
+      const shore = await nearestShore(p.lat, p.lon);
+      if (!shore) { boat.disabled = false; armed = 0; boat.classList.remove('armed'); boat.textContent = "Couldn't see the shore. Try again in a moment."; setTimeout(label, 4000); return; }
+      const w = await Promise.race([whereIs(shore.lat, shore.lon).catch(() => null), new Promise((r) => setTimeout(() => r(null), 5000))]);
+      const where = w?.place ? `near ${esc(w.place)}` : w?.country ? `in ${esc(w.country)}` : 'on a quiet shore';
+      profile.stats.lifeboats = (profile.stats.lifeboats || 0) + 1;
+      finishTrip(shore.lat, shore.lon, null, `🛟 The lifeboat ran up the beach ${where}${shore.km > 1 ? `, ${fmtDist(shore.km * 1000)} from the ship` : ''}. The cruise sails on without you.`, Math.round(t.km * p.f), 'Rowing for the shore…');
     };
   }
   clearInterval(tripTimer);
@@ -1734,6 +1760,23 @@ function finishTrip(lat, lon, kindOverride, msg, km, loading = null) {
   begin(lat, lon, 0, kind, { snap: VEHICLES[kind].terrain !== 'water', teleport: true, loading }).then(() => toast(msg, { ms: 7000 }));
 }
 
+// The nearest land to a point at sea, for a lifeboat: Open-Meteo's elevation for a few rings of points
+// round it, all in one request (the open sea reads exactly 0 m; land, even below sea level, doesn't).
+async function nearestShore(lat, lon) {
+  const pts = [[lat, lon, 0]];
+  for (const km of [3, 8, 15, 30, 60, 120, 250, 500]) for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2 + km, g = offsetGeo(lat, lon, Math.sin(a) * km * 1000, Math.cos(a) * km * 1000);
+    pts.push([g.lat, g.lon, km]);
+  }
+  try {
+    const url = `https://api.open-meteo.com/v1/elevation?latitude=${pts.map((q) => q[0].toFixed(4)).join(',')}&longitude=${pts.map((q) => q[1].toFixed(4)).join(',')}`;
+    const r = await Promise.race([fetch(url).then((x) => x.json()), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
+    const el = r?.elevation; if (!el) return null;
+    for (let i = 0; i < pts.length; i++) if (el[i] !== 0 && el[i] != null) return { lat: pts[i][0], lon: pts[i][1], km: pts[i][2] };
+  } catch { /* offline */ }
+  return null;
+}
+
 // ---------- skydiving: bailing out of a flight ----------
 // About 25 seconds of freefall looking straight down at the real ground (low-detail map tiles, the
 // real cloud cover): steer with the arrows, WASD, a stick or by dragging. The canopy opens by itself
@@ -1805,7 +1848,7 @@ function landSkydive() {
 }
 
 // ---------- watching a trip: the window seat (plane) and the deck (ferry) ----------
-let planeView = null, ferry = null, watchInfoAt = 0, watchWorldT = 0, orbit = 0;
+let seaView = null, planeView = null, ferry = null, watchInfoAt = 0, watchWorldT = 0, orbit = 0;
 function bearingNow(t) {
   const p = positionAt(t);
   const dLon = ((t.to.lon - p.lon + 540) % 360) - 180;
@@ -1826,12 +1869,22 @@ function startWatch(mode) {
     game.state = 'watch-plane';
     return;
   }
+  if (mode === 'cruise') {
+    if (ferry && !ferry.userData.cruise) { ferry.parent?.remove(ferry); ferry = null; }
+    ferry ||= buildFerry(true);
+    seaView ||= new SeaView();
+    seaView.setSize(innerWidth, innerHeight); seaView.setShip(ferry);
+    updateDeckLabels(0, 0, 0, false);
+    game.state = 'watch-sea';
+    return;
+  }
   // the deck: the street-level world around the ferry, which moves on the clock
   if (game.model) game.model.group.visible = false;
   shadow.visible = false; arrow.visible = false; beacon.visible = false;
   traffic.clear(); trains.clear();
-  if (ferry && !!ferry.userData.cruise !== (mode === 'cruise')) { scene.remove(ferry); ferry = null; }
+  if (ferry && !!ferry.userData.cruise !== (mode === 'cruise')) { ferry.parent?.remove(ferry); ferry = null; }
   ferry ||= buildFerry(mode === 'cruise');
+  if (seaView?.ship === ferry) { seaView.scene.remove(ferry); seaView.ship = null; }
   scene.add(ferry);
   const { p } = bearingNow(t);
   game.lat = p.lat; game.lon = p.lon;
@@ -1842,7 +1895,8 @@ function startWatch(mode) {
 function endWatchUI() {
   $('#watch').hidden = true;
   updateDeckLabels(0, 0, 0, false);
-  if (ferry) scene.remove(ferry);
+  if (ferry) ferry.parent?.remove(ferry);
+  if (seaView) { seaView.ship = null; seaView.clear(); }
   if (game.model) game.model.group.visible = true;
   shadow.visible = true;
 }
@@ -1867,6 +1921,14 @@ function watchFrame(dt) {
       if (sc) $('#winfo').textContent = `${m.icon} ${t.to.name} · ${sc.what === 'Getting off' ? 'Landed. Getting off' : sc.what} · ${sc.left}`;
       else $('#winfo').textContent = `${m.icon} To ${t.to.name} · ${game.mph ? `${Math.round(alt * 3.281).toLocaleString()} ft` : `${Math.round(alt).toLocaleString()} m`} · ${Math.round(game.mph ? kmh / 1.609 : kmh)} ${game.mph ? 'mph' : 'km/h'} · ${fmtDuration(t.start + t.duration - now)} to go`;
     }
+    return;
+  }
+  if (game.state === 'watch-sea') { // the cruise: open sea, made-up coasts
+    const env = seaView.update(dt, { lat: p.lat, lon: p.lon, s: Math.max(0, Math.min(1, p.f)) * t.km * 1000, total: t.km * 1000, seed: `${t.from.name}>${t.to.name}:${t.start}`, bearing: b, now: DEV_HOUR != null ? new Date(new Date().setUTCHours(DEV_HOUR, 0, 0)) : new Date() });
+    ferry.userData.glass.emissive.setRGB(env.night * 0.95, env.night * 0.78, env.night * 0.45);
+    sound.update({ vx: 6, vz: 0, kind: 'boat', rpm: 0.35, grounded: true, slip: 0, surface: 'water', spec: { fuel: 0 }, damage: 0 }, {});
+    renderer.render(seaView.scene, seaView.camera);
+    if (now - watchInfoAt > 1000) { watchInfoAt = now; $('#winfo').textContent = `${m.icon} To ${t.to.name} · ${p.f <= 0 ? `boarding ${stepClock(t, now)?.left || ''}` : 'at sea'} · ${fmtDuration(t.start + t.duration - now)} to go`; }
     return;
   }
   // ferry: the street-level world, loaded around the ferry as it goes
@@ -2770,7 +2832,7 @@ const TIMER = DEV && params.has('timer'); // testing in a background window, whe
 // Fewer frames = a cooler phone and a longer battery, with no change to how driving looks.
 const overlayEl = document.getElementById('overlay'), panelEl = document.getElementById('panel');
 function frameBudget() {
-  if (game.state === 'watch-plane' || game.state === 'watch-ferry' || game.state === 'skydive') return 1000 / 60;
+  if (game.state === 'watch-plane' || game.state === 'watch-ferry' || game.state === 'watch-sea' || game.state === 'skydive') return 1000 / 60;
   if ((!overlayEl.hidden && overlayEl.className === '') || streetView?.open) return 250; // an opaque card covers the world (trips, start)
   if (game.state !== 'driving') return 1000 / 20;
   if (!panelEl.hidden || (game.stillT || 0) > 2) return 1000 / 30; // a menu open, or parked and idle
@@ -2803,7 +2865,7 @@ function frame(now) {
   // never drifts into slow motion while the speedometer shows the real speed
   const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
-  if (game.state === 'watch-plane' || game.state === 'watch-ferry') { watchFrame(dt); return; }
+  if (game.state === 'watch-plane' || game.state === 'watch-ferry' || game.state === 'watch-sea') { watchFrame(dt); return; }
   if (game.state === 'skydive') { skydiveFrame(dt); return; }
   if (game.state !== 'driving' || !game.v) {
     renderer.render(scene, camera);
@@ -3445,7 +3507,7 @@ function tickStyle(dt, inp) {
 const ATTRIB = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL), tiles by <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>. Elevation: AWS Terrain Tiles (Mapzen). Weather &amp; waves: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0). Places: Nominatim. Postcards: Wikipedia / Wikimedia Commons (free licences). Street photos: <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> contributors (CC BY-SA 4.0). Aircraft: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL). Earthquakes: <a href="https://earthquake.usgs.gov" target="_blank" rel="noopener">USGS</a>. Sounds (trimmed), via Wikimedia Commons: car horn by 15HPanska_Ruttner_Jan (CC0), truck horn from a city bus by Work With Sounds / Technical Museum of Slovenia (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), ship horn by Tvabutzku1234 (CC0) and dog bark by Amada44 (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>); red-tailed hawk by freesound_community via Pixabay.';
 
 // ---------- boot ----------
-if (DEV) window.__er = { startSki: (o) => startSki(o), gp, game, world, renderer, scene, camera, traffic, trains, live, skyTrack: { check: (v, px, pz) => checkSkyEntry(v, px, pz), tick: (v, dt, i) => tickSky(v, dt, i) }, sky, profile, input, radio, sound, camCtl, wake, debris, openStreetView, get streetView() { return streetView; }, get turn() { return game.turn; }, startSkydive, toggleAutopilot, frameBudget, cheats, get split() { return split; }, startSplit, stopSplit, dbg: { get coinAcc() { return coinAcc; }, get coinT() { return coinT; }, get coneAcc() { return coneAcc; } } };
+if (DEV) window.__er = { startSki: (o) => startSki(o), startWatch: (m) => startWatch(m), tripScreen: () => tripScreen(), nearestShore: (a, b) => nearestShore(a, b), gp, game, world, renderer, scene, camera, traffic, trains, live, skyTrack: { check: (v, px, pz) => checkSkyEntry(v, px, pz), tick: (v, dt, i) => tickSky(v, dt, i) }, sky, profile, input, radio, sound, camCtl, wake, debris, openStreetView, get streetView() { return streetView; }, get turn() { return game.turn; }, startSkydive, toggleAutopilot, frameBudget, cheats, get split() { return split; }, startSplit, stopSplit, dbg: { get coinAcc() { return coinAcc; }, get coinT() { return coinT; }, get coneAcc() { return coneAcc; } } };
 pruneRaces();
 world.stuntMode = profile.settings.mode || 'explorer';
 cheats.noDamage = !!profile.settings.noDamage || !!profile.dev; // unlocked mode: no damage, no limits

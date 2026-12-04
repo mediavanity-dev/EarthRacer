@@ -290,6 +290,9 @@ body[data-sign="au"] #sidepops .nm { --bg: #fff; --fg: #16357a; --bd: #16357a; }
 #radio button { background: none; border: none; color: var(--muted); font-size: 12px; padding: 0 4px; pointer-events: auto; }
 
 /* ---------- seatback games ---------- */
+/* the game tiles wrap onto more rows on a narrow screen (they ran off the side and the card scrolled sideways) */
+#tgame { flex-wrap: wrap; }
+#tgame > .btn { flex: 1 1 140px; min-width: 0; margin: 4px 0; }
 .tg-h { margin: 14px 0 4px; font-size: 14px; color: var(--muted); }
 .card.seatback { width: min(560px, 100%); background: #0b1410; border: 6px solid #2a2f33; border-radius: 22px; }
 .mg-top { display: flex; align-items: center; gap: 12px; font-family: ui-monospace, monospace; color: #7dffa8; margin-bottom: 8px; }
